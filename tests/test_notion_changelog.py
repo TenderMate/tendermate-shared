@@ -100,9 +100,11 @@ def test_blocks_are_only_the_fixed_types() -> None:
         "paragraph",
         "bulleted_list_item",
     ]
-    link = blocks[1]["paragraph"]["rich_text"][1]["text"]["link"]["url"]
-    assert link == "https://github.com/TenderMate/tendermate-shared/pull/189"
     assert blocks[0]["paragraph"]["rich_text"][0]["text"]["content"] == "version 0.2.0"
+    link = blocks[1]["paragraph"]["rich_text"][1]["text"]["link"]["url"]
+    assert link == url
+    summary = blocks[3]["bulleted_list_item"]["rich_text"][0]["text"]["content"]
+    assert summary == "Ship the health check."
 
 
 def test_choose_pull_request_ignores_attacker_url() -> None:
@@ -157,13 +159,11 @@ def test_sample_dry_run_prints_entry_without_network(
     changelog.run()
     printed = capsys.readouterr().out
     assert "sk-shouldNotLeak99" not in printed
-    assert printed == (
-        "version 0.2.0\n"
-        "Pull request: https://github.com/TenderMate/tendermate-shared/pull/189\n"
-        "Changes:\n"
-        "- Add a health response for the service.\n"
-        "- Keep release notes free of secrets.\n"
+    pr = changelog.pull_request_url(
+        changelog.SAMPLE_OWNER, changelog.SAMPLE_REPO, changelog.SAMPLE_PR
     )
+    summary = "\n".join(f"- {item}" for item in changelog.SAMPLE_CHANGES)
+    assert printed == f"version 0.2.0\nPull request: {pr}\nChanges:\n{summary}\n"
 
 
 def test_branch_check_writes_only_a_push_to_main(
@@ -220,3 +220,24 @@ def test_main_logs_fixed_error_without_response_body(
     captured = capsys.readouterr()
     assert captured.err.strip() == "DeepSeek request failed status=401"
     assert "sk-" not in captured.err
+
+
+def test_append_notion_inserts_the_entry_at_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[dict[str, object]] = []
+
+    def capture(method: str, url: str, origin: str, **kwargs: object) -> object:
+        payload = kwargs.get("json")
+        if isinstance(payload, dict):
+            sent.append(payload)
+        return object()
+
+    monkeypatch.setattr(changelog, "pinned_request", capture)
+    monkeypatch.setenv("NOTION_TOKEN", "ntn_supersecretvalue")
+    changelog.append_notion(
+        "4160f327-9b7b-8111-b768-cd33221126a5",
+        [{"type": "paragraph"}],
+        "version 0.5",
+    )
+    assert changelog.NOTION_VERSION == "2026-03-11"
+    assert sent[0]["children"] == [{"type": "paragraph"}]
+    assert sent[0]["position"] == {"type": "start"}

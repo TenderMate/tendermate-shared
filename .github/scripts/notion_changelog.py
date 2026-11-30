@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append one English changelog entry to the shared Notion page.
+"""Insert one English changelog entry at the start of the shared Notion page.
 
 Security:
 - NOTION_TOKEN, DEEPSEEK_KEY, and GITHUB_TOKEN are read from the environment
@@ -36,7 +36,7 @@ import urllib.parse
 
 import requests
 
-NOTION_VERSION = "2022-06-28"
+NOTION_VERSION = "2026-03-11"
 DEEPSEEK_ENDPOINT = "https://api.deepseek.com/v1/chat/completions"
 DEEPSEEK_MODEL = "deepseek-chat"
 DEEPSEEK_ORIGIN = "https://api.deepseek.com"
@@ -330,6 +330,8 @@ def changelog_blocks(
 
 
 def render_plain(version: str, pr_url: str | None, changes: list[str]) -> str:
+    if not changes:
+        raise ChangelogError("Changes were refused")
     lines = [
         f"version {version}",
         f"Pull request: {pr_url or 'none'}",
@@ -448,7 +450,7 @@ def append_notion(page_id: str, blocks: list[dict[str, object]], plain: str) -> 
         f"{NOTION_ORIGIN}/v1/blocks/{page_id}/children",
         NOTION_ORIGIN,
         headers=headers,
-        json={"children": blocks},
+        json={"children": blocks, "position": {"type": "start"}},
     )
     try:
         pinned_request(
@@ -479,7 +481,7 @@ def run() -> None:
     if dry_run():
         return
     append_notion(os.environ.get("NOTION_PAGE_ID", ""), blocks, plain)
-    log("Notion changelog appended")
+    log("Notion changelog inserted at the start")
 
 
 def main() -> None:
