@@ -74,13 +74,13 @@ jobs:
 
       - name: Append the push to the Notion note
         env:
-          NOTION_TOKEN: ${ secrets.NOTION_TOKEN }
-          DEEPSEEK_KEY: ${ secrets.DEEPSEEK_KEY }
-          GITHUB_TOKEN: ${ github.token }
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          DEEPSEEK_KEY: ${{ secrets.DEEPSEEK_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
           NOTION_PAGE_ID: "4160f327-9b7b-817b-99f8-cf33173af8f2"
           # A branch name is not a release tag, so the script uses the newest
           # vMAJOR.MINOR.PATCH tag in the clone. Dispatch stays dry.
-          CHANGELOG_DRY_RUN: ${ github.event_name != 'push' && 'true' || 'false' }
+          CHANGELOG_DRY_RUN: ${{ github.event_name != 'push' && 'true' || 'false' }}
           CHANGELOG_LIVE: "false"
           CHANGELOG_SAMPLE: "false"
         run: python .github/scripts/notion_changelog.py
