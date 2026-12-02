@@ -12,6 +12,11 @@ service SearchService {
 
   // Cancel a running job. Returns immediately; the job stops asynchronously.
   rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
+
+  // Onboard (or re-check) one supplier site: probe → discover → verify → register.
+  // Streams OnboardStep progress events and ends with exactly one OnboardResult.
+  // Same caller auth (role `search`) as SearchProducts.
+  rpc OnboardSite(OnboardSiteRequest) returns (stream OnboardSiteEvent);
 }
 
 // ─── Input ────────────────────────────────────────────────────────────────────
@@ -22,11 +27,23 @@ message Product {
   string description = 3;
   int32  quantity    = 4;
   string unit        = 5;
+  // Site.site_id values of the request's sites to search this product on; empty = all of them.
+  repeated string site_ids = 6;
+}
+
+// A supplier site to search. The agent never stores it: the backend sends it with every request.
+message Site {
+  string site_id      = 1;  // backend sites.site_id
+  string domain       = 2;  // registrable domain ("example.com"); every fetched URL must be on it
+  string name         = 3;  // display name for prompts and logs
+  string adapter_json = 4;  // SiteAdapter JSON; its schema is owned by the searching agent
 }
 
 message SearchRequest {
   string            job_id   = 1;
   repeated Product  products = 2;
+  // Sites to search; never empty (the backend sends its built-in default site as a Site too).
+  repeated Site     sites    = 3;
 }
 
 // ─── Output ───────────────────────────────────────────────────────────────────
@@ -40,23 +57,25 @@ message AnalysisRecord {
   bool   identifier_match = 6;  // tender article/model deterministically equals the candidate's
   // Jev check of the tender key parameters (0..1, confirmed share of stated ones); unset = not validated
   optional float validation_score = 7;
-  // From the candidate's product page (like MatchResult.etm_price/etm_sku) so a human can pick a
+  // From the candidate's product page (like MatchResult.price/sku) so a human can pick a
   // non-winning candidate without losing them; 0 / "" = unknown (page not loaded).
   float  price = 8;
   string sku   = 9;
-  // ETM sale terms of the candidate's page (price is per 1 price_unit); "" / 0 / [] = unknown
-  // (page not loaded, or an agent older than these fields).
+  // Sale terms of the candidate's page (price is per 1 price_unit); "" / 0 / [] = unknown
+  // (page not loaded).
   string                  price_unit       = 10;
   double                  order_multiple   = 11;  // order multiple in price_unit ("Заказ по 100 м")
   repeated UnitConversion unit_conversions = 12;
 }
 
-// How many sale units (the record's price_unit, ETM "edizm") are in 1 `name` unit, e.g. ETM sells
-// cable by "м": {name: "км", multiplier: 1000}; EKF ties by "упак": {name: "шт", multiplier: 0.01}.
+// How many sale units (the record's price_unit) are in 1 `name` unit, e.g. a site sells cable
+// by "м": {name: "км", multiplier: 1000}; ties sold by "упак": {name: "шт", multiplier: 0.01}.
 message UnitConversion {
   string name       = 1;
   double multiplier = 2;
-  string source     = 3;  // "etm" (packUnits) | "specs" (Количество в упаковке) | "name" (ETM name)
+  // "site" (pack units of the product card) | "specs" (Количество в упаковке) | "name" (product
+  // name).
+  string source     = 3;
 }
 
 // Emitted when a product enters the active processing pipeline (proxy slot
@@ -65,23 +84,27 @@ message ProductStarted {
   string product_id = 1;
 }
 
+// One result per (product, site) pair.
 message MatchResult {
   string                  product_id   = 1;
   bool                    matched      = 2;
-  string                  etm_url      = 3;
-  string                  etm_name     = 4;
-  float                   etm_price    = 5;
-  string                  etm_sku      = 6;
+  string                  url          = 3;
+  string                  name         = 4;
+  float                   price        = 5;
+  string                  sku          = 6;
   float                   confidence   = 7;
   string                  ai_reasoning = 8;
   repeated AnalysisRecord ai_analyses  = 9;
   string                  category     = 10;
   bool                    error        = 11;  // true if the per-product search raised an error
-  // ETM sale terms of etm_url (etm_price is per 1 etm_price_unit); "" / 0 / [] = unknown (no
-  // page, or an agent older than these fields).
-  string                  etm_price_unit       = 12;
-  double                  etm_order_multiple   = 13;  // order multiple in etm_price_unit
-  repeated UnitConversion etm_unit_conversions = 14;
+  // Sale terms of url (price is per 1 price_unit); "" / 0 / [] = unknown (no page).
+  string                  price_unit       = 12;
+  double                  order_multiple   = 13;  // order multiple in price_unit
+  repeated UnitConversion unit_conversions = 14;
+  // Site.site_id of the request's site this result is for; always set.
+  string                  site_id          = 15;
+  // "" | "blocked" | "adapter_broken": the site failed, not the product search (set with error).
+  string                  site_error       = 16;
 }
 
 // A single event on the SearchProducts stream: exactly one of the variants.
@@ -96,3 +119,34 @@ message SearchEvent {
 
 message CancelJobRequest  { string job_id      = 1; }
 message CancelJobResponse { bool   was_running = 1; }
+
+// ─── Site onboarding ──────────────────────────────────────────────────────────
+
+message OnboardSiteRequest {
+  string          onboarding_id         = 1;  // backend id, for logs and metrics
+  string          domain                = 2;  // registrable domain the adapter must stay on
+  string          start_url             = 3;  // the URL the user entered
+  repeated string probe_queries         = 4;  // the user's article first; may be empty
+  string          previous_adapter_json = 5;  // re-check: tried first (cheap); "" = new site
+}
+
+// A progress step; step: "probe" | "discover" | "verify" | "register".
+message OnboardStep {
+  string step    = 1;
+  string message = 2;  // Russian plain text for the UI
+}
+
+message OnboardResult {
+  string status       = 1;  // "ok" | "blocked" | "login_required" | "browser_only" | "failed"
+  string adapter_json = 2;  // SiteAdapter JSON; set only when status == "ok"
+  string kind         = 3;  // "builtin" | "url_template" | "json_api"; "" unless status == "ok"
+  string report       = 4;  // Russian plain text for the UI: what was checked and why
+}
+
+// A single event on the OnboardSite stream: any number of steps, then exactly one result.
+message OnboardSiteEvent {
+  oneof event {
+    OnboardStep   step   = 1;
+    OnboardResult result = 2;
+  }
+}

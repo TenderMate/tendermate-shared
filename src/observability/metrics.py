@@ -5,9 +5,9 @@ keep calling ``count`` / ``distribution`` / ``gauge``. Each sink is a no-op whil
 Sentry client / no MeterProvider set by the service's ``init_telemetry``); without ``sentry-sdk``
 installed only the OpenTelemetry half runs.
 
-In Prometheus, dots become underscores and the unit becomes a suffix: ``etm.request.duration``
-(``unit="second"``) → ``etm_request_duration_seconds_{bucket,sum,count}``; counters get ``_total``.
-Attributes become labels, so they must have low cardinality — never ids or URLs.
+In Prometheus, dots become underscores and the unit becomes a suffix: ``source.request.duration``
+(``unit="second"``) → ``source_request_duration_seconds_{bucket,sum,count}``; counters get
+``_total``. Attributes become labels, so they must have low cardinality — never ids or URLs.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ _meter = otel_metrics.get_meter("tendermate")
 
 # Sentry's unit names → UCUM, which Prometheus turns into the name suffix.
 _OTEL_UNITS = {"second": "s", "ratio": "1"}
-# OTel's default buckets are for milliseconds; ours are seconds (ETM requests, LLM calls, jobs).
+# OTel's default buckets are for milliseconds; ours are seconds (site requests, LLM calls, jobs).
 SECONDS_BUCKETS = (
     0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600, 7200,
 )  # fmt: skip

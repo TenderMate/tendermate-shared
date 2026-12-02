@@ -29,12 +29,32 @@ class Product(betterproto.Message):
     description: str = betterproto.string_field(3)
     quantity: int = betterproto.int32_field(4)
     unit: str = betterproto.string_field(5)
+    site_ids: List[str] = betterproto.string_field(6)
+    """
+    Site.site_id values of the request's sites to search this product on; empty = all of them.
+    """
+
+
+@dataclass(eq=False, repr=False)
+class Site(betterproto.Message):
+    """
+    A supplier site to search. The agent never stores it: the backend sends it with every request.
+    """
+
+    site_id: str = betterproto.string_field(1)
+    domain: str = betterproto.string_field(2)
+    name: str = betterproto.string_field(3)
+    adapter_json: str = betterproto.string_field(4)
 
 
 @dataclass(eq=False, repr=False)
 class SearchRequest(betterproto.Message):
     job_id: str = betterproto.string_field(1)
     products: List["Product"] = betterproto.message_field(2)
+    sites: List["Site"] = betterproto.message_field(3)
+    """
+    Sites to search; never empty (the backend sends its built-in default site as a Site too).
+    """
 
 
 @dataclass(eq=False, repr=False)
@@ -52,15 +72,15 @@ class AnalysisRecord(betterproto.Message):
 
     price: float = betterproto.float_field(8)
     """
-    From the candidate's product page (like MatchResult.etm_price/etm_sku) so a human can pick a
+    From the candidate's product page (like MatchResult.price/sku) so a human can pick a
      non-winning candidate without losing them; 0 / "" = unknown (page not loaded).
     """
 
     sku: str = betterproto.string_field(9)
     price_unit: str = betterproto.string_field(10)
     """
-    ETM sale terms of the candidate's page (price is per 1 price_unit); "" / 0 / [] = unknown
-     (page not loaded, or an agent older than these fields).
+    Sale terms of the candidate's page (price is per 1 price_unit); "" / 0 / [] = unknown
+     (page not loaded).
     """
 
     order_multiple: float = betterproto.double_field(11)
@@ -70,13 +90,17 @@ class AnalysisRecord(betterproto.Message):
 @dataclass(eq=False, repr=False)
 class UnitConversion(betterproto.Message):
     """
-    How many sale units (the record's price_unit, ETM "edizm") are in 1 `name` unit, e.g. ETM sells
-     cable by "м": {name: "км", multiplier: 1000}; EKF ties by "упак": {name: "шт", multiplier: 0.01}.
+    How many sale units (the record's price_unit) are in 1 `name` unit, e.g. a site sells cable
+     by "м": {name: "км", multiplier: 1000}; ties sold by "упак": {name: "шт", multiplier: 0.01}.
     """
 
     name: str = betterproto.string_field(1)
     multiplier: float = betterproto.double_field(2)
     source: str = betterproto.string_field(3)
+    """
+    "site" (pack units of the product card) | "specs" (Количество в упаковке) | "name" (product
+     name).
+    """
 
 
 @dataclass(eq=False, repr=False)
@@ -91,25 +115,33 @@ class ProductStarted(betterproto.Message):
 
 @dataclass(eq=False, repr=False)
 class MatchResult(betterproto.Message):
+    """One result per (product, site) pair."""
+
     product_id: str = betterproto.string_field(1)
     matched: bool = betterproto.bool_field(2)
-    etm_url: str = betterproto.string_field(3)
-    etm_name: str = betterproto.string_field(4)
-    etm_price: float = betterproto.float_field(5)
-    etm_sku: str = betterproto.string_field(6)
+    url: str = betterproto.string_field(3)
+    name: str = betterproto.string_field(4)
+    price: float = betterproto.float_field(5)
+    sku: str = betterproto.string_field(6)
     confidence: float = betterproto.float_field(7)
     ai_reasoning: str = betterproto.string_field(8)
     ai_analyses: List["AnalysisRecord"] = betterproto.message_field(9)
     category: str = betterproto.string_field(10)
     error: bool = betterproto.bool_field(11)
-    etm_price_unit: str = betterproto.string_field(12)
+    price_unit: str = betterproto.string_field(12)
     """
-    ETM sale terms of etm_url (etm_price is per 1 etm_price_unit); "" / 0 / [] = unknown (no
-     page, or an agent older than these fields).
+    Sale terms of url (price is per 1 price_unit); "" / 0 / [] = unknown (no page).
     """
 
-    etm_order_multiple: float = betterproto.double_field(13)
-    etm_unit_conversions: List["UnitConversion"] = betterproto.message_field(14)
+    order_multiple: float = betterproto.double_field(13)
+    unit_conversions: List["UnitConversion"] = betterproto.message_field(14)
+    site_id: str = betterproto.string_field(15)
+    """Site.site_id of the request's site this result is for; always set."""
+
+    site_error: str = betterproto.string_field(16)
+    """
+    "" | "blocked" | "adapter_broken": the site failed, not the product search (set with error).
+    """
 
 
 @dataclass(eq=False, repr=False)
@@ -130,6 +162,41 @@ class CancelJobRequest(betterproto.Message):
 @dataclass(eq=False, repr=False)
 class CancelJobResponse(betterproto.Message):
     was_running: bool = betterproto.bool_field(1)
+
+
+@dataclass(eq=False, repr=False)
+class OnboardSiteRequest(betterproto.Message):
+    onboarding_id: str = betterproto.string_field(1)
+    domain: str = betterproto.string_field(2)
+    start_url: str = betterproto.string_field(3)
+    probe_queries: List[str] = betterproto.string_field(4)
+    previous_adapter_json: str = betterproto.string_field(5)
+
+
+@dataclass(eq=False, repr=False)
+class OnboardStep(betterproto.Message):
+    """A progress step; step: "probe" | "discover" | "verify" | "register"."""
+
+    step: str = betterproto.string_field(1)
+    message: str = betterproto.string_field(2)
+
+
+@dataclass(eq=False, repr=False)
+class OnboardResult(betterproto.Message):
+    status: str = betterproto.string_field(1)
+    adapter_json: str = betterproto.string_field(2)
+    kind: str = betterproto.string_field(3)
+    report: str = betterproto.string_field(4)
+
+
+@dataclass(eq=False, repr=False)
+class OnboardSiteEvent(betterproto.Message):
+    """
+    A single event on the OnboardSite stream: any number of steps, then exactly one result.
+    """
+
+    step: "OnboardStep" = betterproto.message_field(1, group="event")
+    result: "OnboardResult" = betterproto.message_field(2, group="event")
 
 
 class SearchServiceStub(betterproto.ServiceStub):
@@ -168,6 +235,24 @@ class SearchServiceStub(betterproto.ServiceStub):
             metadata=metadata,
         )
 
+    async def onboard_site(
+        self,
+        onboard_site_request: "OnboardSiteRequest",
+        *,
+        timeout: Optional[float] = None,
+        deadline: Optional["Deadline"] = None,
+        metadata: Optional["MetadataLike"] = None
+    ) -> AsyncIterator[OnboardSiteEvent]:
+        async for response in self._unary_stream(
+            "/tendermate.agent.v1.SearchService/OnboardSite",
+            onboard_site_request,
+            OnboardSiteEvent,
+            timeout=timeout,
+            deadline=deadline,
+            metadata=metadata,
+        ):
+            yield response
+
 
 class SearchServiceBase(ServiceBase):
 
@@ -181,6 +266,12 @@ class SearchServiceBase(ServiceBase):
         self, cancel_job_request: "CancelJobRequest"
     ) -> "CancelJobResponse":
         raise grpclib.GRPCError(grpclib.const.Status.UNIMPLEMENTED)
+
+    async def onboard_site(
+        self, onboard_site_request: "OnboardSiteRequest"
+    ) -> AsyncIterator[OnboardSiteEvent]:
+        raise grpclib.GRPCError(grpclib.const.Status.UNIMPLEMENTED)
+        yield OnboardSiteEvent()
 
     async def __rpc_search_products(
         self, stream: "grpclib.server.Stream[SearchRequest, SearchEvent]"
@@ -199,6 +290,16 @@ class SearchServiceBase(ServiceBase):
         response = await self.cancel_job(request)
         await stream.send_message(response)
 
+    async def __rpc_onboard_site(
+        self, stream: "grpclib.server.Stream[OnboardSiteRequest, OnboardSiteEvent]"
+    ) -> None:
+        request = await stream.recv_message()
+        await self._call_rpc_handler_server_stream(
+            self.onboard_site,
+            stream,
+            request,
+        )
+
     def __mapping__(self) -> Dict[str, grpclib.const.Handler]:
         return {
             "/tendermate.agent.v1.SearchService/SearchProducts": grpclib.const.Handler(
@@ -212,5 +313,11 @@ class SearchServiceBase(ServiceBase):
                 grpclib.const.Cardinality.UNARY_UNARY,
                 CancelJobRequest,
                 CancelJobResponse,
+            ),
+            "/tendermate.agent.v1.SearchService/OnboardSite": grpclib.const.Handler(
+                self.__rpc_onboard_site,
+                grpclib.const.Cardinality.UNARY_STREAM,
+                OnboardSiteRequest,
+                OnboardSiteEvent,
             ),
         }

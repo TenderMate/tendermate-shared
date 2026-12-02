@@ -160,7 +160,7 @@ def test_phoenix_gets_only_openinference_spans() -> None:
         tracer.start_as_current_span(
             "search_product", attributes={"openinference.span.kind": "CHAIN"}
         ),
-        tracer.start_as_current_span("etm.request"),
+        tracer.start_as_current_span("source.request"),
     ):
         pass
 

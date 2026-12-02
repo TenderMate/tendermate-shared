@@ -39,6 +39,34 @@ and `tendermate-import-agent` as a git dependency pinned to a release tag.
     (Keycloak down), `InvalidServiceToken` (→ 401), `MissingServiceRole` (→ 403), all
     `ServiceAuthError`; metrics `service_auth.token{result}` and `service_auth.verify{result}`.
 
+## Contract (`proto/search_service.proto`)
+
+`SearchService`, backend = client, searching-agent = server:
+
+- `SearchProducts(SearchRequest) → stream SearchEvent`: a `ProductStarted` when a product enters
+  the pipeline, then one `MatchResult` per (product, site) pair.
+- `CancelJob(CancelJobRequest) → CancelJobResponse`.
+- `OnboardSite(OnboardSiteRequest) → stream OnboardSiteEvent`: onboards or re-checks one supplier
+  site. Any number of `OnboardStep` (`probe` / `discover` / `verify` / `register`), then exactly
+  one `OnboardResult`: `status` `ok` / `blocked` / `login_required` / `browser_only` / `failed`,
+  `adapter_json` and `kind` only with `ok`, `report` is Russian text for the UI. Same caller role
+  as `SearchProducts`.
+
+Sites: `SearchRequest.sites` carries `Site {site_id, domain, name, adapter_json}` on every
+request (the agent stores nothing). `adapter_json` is opaque here: the searching agent owns its
+schema, the backend stores it.
+
+- `SearchRequest.sites` is never empty: the backend sends its built-in default site as a `Site`
+  too;
+- empty `Product.site_ids` = every site of the request;
+- `MatchResult.site_id` is always set: the request's site this result is for;
+- `MatchResult.site_error` = `blocked` / `adapter_broken` (with `error = true`): the site failed,
+  not the search for this product.
+
+Sale terms (`price_unit`, `order_multiple`, `unit_conversions`) mean the same on `MatchResult`
+(for its `url`) and on `AnalysisRecord` (for a candidate). `UnitConversion.source` is `site` /
+`specs` / `name`.
+
 ## Development
 
 ```bash
@@ -92,3 +120,7 @@ the PR through `develop` → `main` releases and deploys the service. Its `/heal
 - Changing the gRPC contract: adding fields is compatible in any deploy order. Removing or
   incompatibly changing a field is a major release; deploy the server (searching-agent) before
   the client (backend).
+- v0.6.0 (multi-site search) does not support v0.5.x services: the backend and the
+  searching-agent move to it and are deployed together. It renamed `MatchResult.etm_url` …
+  `etm_unit_conversions` to `url` … `unit_conversions` (numbers kept); a service updates its code
+  in the same PR that moves its pin.

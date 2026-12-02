@@ -42,11 +42,11 @@ def _points(reader: InMemoryMetricReader) -> dict[str, tuple[str, list]]:
 
 
 def test_count_goes_to_both_sinks(otel: InMemoryMetricReader, sentry: MagicMock) -> None:
-    metrics.count("etm.request", 1, attributes={"kind": "search"})
-    metrics.count("etm.request", 2, attributes={"kind": "search"})
+    metrics.count("source.request", 1, attributes={"kind": "search"})
+    metrics.count("source.request", 2, attributes={"kind": "search"})
 
-    sentry.count.assert_called_with("etm.request", 2, unit=None, attributes={"kind": "search"})
-    _, (point,) = _points(otel)["etm.request"]
+    sentry.count.assert_called_with("source.request", 2, unit=None, attributes={"kind": "search"})
+    _, (point,) = _points(otel)["source.request"]
     assert point.value == 3
     assert dict(point.attributes) == {"kind": "search"}
 
