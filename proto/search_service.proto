@@ -49,6 +49,9 @@ message AnalysisRecord {
   string                  price_unit       = 10;
   double                  order_multiple   = 11;  // order multiple in price_unit ("Заказ по 100 м")
   repeated UnitConversion unit_conversions = 12;
+  // Characteristics of the candidate's product page (name → value); empty = page not loaded.
+  // Untrusted page text, bounded by the agent.
+  map<string, string>     specs            = 13;
 }
 
 // How many sale units (the record's price_unit, ETM "edizm") are in 1 `name` unit, e.g. ETM sells
@@ -82,6 +85,10 @@ message MatchResult {
   string                  etm_price_unit       = 12;
   double                  etm_order_multiple   = 13;  // order multiple in etm_price_unit
   repeated UnitConversion etm_unit_conversions = 14;
+  // Fields 15 and 16 are taken by the multi-site contract (site_id, site_error).
+
+  // Tender key parameters extracted for this product (name → required value); empty = none.
+  map<string, string>     key_parameters       = 17;
 }
 
 // A single event on the SearchProducts stream: exactly one of the variants.
