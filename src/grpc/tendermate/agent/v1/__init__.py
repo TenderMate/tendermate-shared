@@ -65,6 +65,13 @@ class AnalysisRecord(betterproto.Message):
 
     order_multiple: float = betterproto.double_field(11)
     unit_conversions: List["UnitConversion"] = betterproto.message_field(12)
+    specs: Dict[str, str] = betterproto.map_field(
+        13, betterproto.TYPE_STRING, betterproto.TYPE_STRING
+    )
+    """
+    Characteristics of the candidate's product page (name → value); empty = page not loaded.
+     Untrusted page text, bounded by the agent.
+    """
 
 
 @dataclass(eq=False, repr=False)
@@ -110,6 +117,12 @@ class MatchResult(betterproto.Message):
 
     etm_order_multiple: float = betterproto.double_field(13)
     etm_unit_conversions: List["UnitConversion"] = betterproto.message_field(14)
+    key_parameters: Dict[str, str] = betterproto.map_field(
+        17, betterproto.TYPE_STRING, betterproto.TYPE_STRING
+    )
+    """
+    Tender key parameters extracted for this product (name → required value); empty = none.
+    """
 
 
 @dataclass(eq=False, repr=False)
