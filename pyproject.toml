@@ -56,6 +56,8 @@ packages = [
     "tendermate_shared.grpc.tendermate",
     "tendermate_shared.grpc.tendermate.agent",
     "tendermate_shared.grpc.tendermate.agent.v1",
+    "tendermate_shared.grpc.tendermate.apply",
+    "tendermate_shared.grpc.tendermate.apply.v1",
 ]
 
 [tool.setuptools.package-data]
