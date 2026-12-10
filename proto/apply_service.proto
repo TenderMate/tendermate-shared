@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+package tendermate.apply.v1;
+
+// ─── Service ──────────────────────────────────────────────────────────────────
+
+service ApplyService {
+  // Backend sends one bid snapshot, the apply agent fills and saves a draft on the platform and
+  // streams the feed: stage changes, field results, screenshots, requests to the person, and one
+  // Finished at the end. A dropped stream stops the agent (the tab is released, never closed).
+  rpc FillApplication(FillRequest) returns (stream ApplyEvent);
+
+  // Cancel a running fill job. Returns at once; the stream ends with Finished(failed, cancelled).
+  rpc CancelApply(CancelApplyRequest) returns (CancelApplyResponse);
+
+  // A signal from the person to a running fill job («Я вошёл» = LOGIN_DONE).
+  rpc SignalApply(SignalApplyRequest) returns (SignalApplyResponse);
+
+  // Prepare the characteristics of the positions from the candidate specs: one event per
+  // position. Not implemented yet (tender-apply T9): the agent answers UNIMPLEMENTED.
+  rpc PrepareBid(PrepareBidRequest) returns (stream PrepareBidEvent);
+}
+
+// ─── Bid snapshot (ApplicationPayload) ────────────────────────────────────────
+// The immutable snapshot the backend builds. Money and quantities are decimal strings with a
+// point ("800000.00"); the agent never guesses a format. Its canonical JSON sha256 travels in
+// FillRequest.payload_sha256. Secret fields (never shown to a model, masked in every output):
+// contract_account.bik / account, security.guarantee_numbers, contract_price, unit_price,
+// total_price.
+
+message ApplicationPayload {
+  int32                schema_version   = 1;  // 1
+  Platform             platform         = 2;
+  Participant          participant      = 3;
+  ContractAccount      contract_account = 4;
+  Security             security         = 5;
+  optional string      contract_price   = 6;  // unset = the procedure has no contract price
+  repeated Declaration declarations     = 7;
+  repeated Position    positions        = 8;
+  repeated Document    documents        = 9;
+}
+
+message Platform {
+  string code          = 1;
+  string notice_number = 2;
+  string notice_url    = 3;
+  string procedure     = 4;  // auction | quotation | contest
+  string deadline_at   = 5;  // ISO 8601 with a time zone
+}
+
+message Contacts {
+  string person = 1;
+  string phone  = 2;
+  string email  = 3;
+}
+
+message Participant {
+  string   name           = 1;
+  string   inn            = 2;
+  string   kpp            = 3;
+  string   ogrn           = 4;
+  string   legal_address  = 5;
+  string   postal_address = 6;
+  Contacts contacts       = 7;
+}
+
+message ContractAccount {
+  string bank_name    = 1;
+  string bik          = 2;
+  string corr_account = 3;
+  string account      = 4;
+}
+
+message Security {
+  string          kind                 = 1;  // money | guarantee
+  string          special_account_bank = 2;  // the bank name as the person sees it
+  repeated string guarantee_numbers    = 3;
+}
+
+// Confirmed by the person only; value false = not confirmed (reported as needs_input).
+message Declaration {
+  string key   = 1;  // language-neutral code: art31_compliance, terms_consent, …
+  string label = 2;  // the text shown to the person
+  bool   value = 3;
+}
+
+message Characteristic {
+  string          name           = 1;
+  string          unit           = 2;
+  string          required_value = 3;
+  repeated string values         = 4;  // one item for a single value, several for «one or several»
+  string          spec_key       = 5;
+  string          status         = 6;  // ok | needs_input | contradicted | unreviewed
+  string          source         = 7;  // manual | prepared | spec
+}
+
+message Position {
+  int32                   position_number       = 1;
+  string                  name                  = 2;
+  string                  quantity              = 3;
+  string                  unit                  = 4;
+  string                  vat_rate              = 5;  // 20 | 10 | 0 | none
+  repeated string         countries             = 6;  // country names as the person sees them
+  string                  trademark             = 7;
+  string                  registry_entry_number = 8;
+  optional string         unit_price            = 9;
+  optional string         total_price           = 10;
+  repeated Characteristic characteristics       = 11;
+  // Catalogue data of the chosen candidate (spec name → value), not secret.
+  map<string, string>     candidate_specs       = 12;
+}
+
+message Document {
+  string document_id = 1;
+  string slot        = 2;
+  string filename    = 3;
+  string sha256      = 4;
+}
+
+// ─── FillApplication ──────────────────────────────────────────────────────────
+
+message FillRequest {
+  string             job_id            = 1;
+  // false = the agent's local browser (dev, tests); true = the person's browser tab through the
+  // extension relay of this process (not implemented yet: UNIMPLEMENTED).
+  bool               via_extension     = 2;
+  string             start_url         = 3;
+  repeated string    allowed_domains   = 4;  // the host of start_url is always allowed
+  ApplicationPayload payload           = 5;
+  string             payload_sha256    = 6;  // canonical JSON sha256, lowercase hex
+  // Exit addresses or CIDR networks; empty = the check is off (dev only).
+  repeated string    expected_exit_ips = 7;
+  string             site_notes        = 8;  // the company's latest notes on this domain
+  string             deadline_at       = 9;  // ISO 8601; empty = the snapshot's
+  string             lang              = 10; // language of the feed comments; empty = ru
+}
+
+// The stage changed (computed by code): browser_connected | checking_network | waiting_login |
+// navigating | filling | filling_positions | saving | verifying | done.
+message Stage {
+  string stage   = 1;
+  string comment = 2;  // the agent's comment for the feed
+  int32  current = 3;  // filling_positions: position n of total
+  int32  total   = 4;
+}
+
+// One field of the final check. For a secret key expected and actual are always empty.
+message FieldResult {
+  string key      = 1;
+  string expected = 2;
+  string actual   = 3;
+  string status   = 4;  // ok | mismatch | missing | needs_input | unreviewed
+}
+
+// JPEG ≤ 1 MB of the visible page, after each stage change and at the end; secret fields masked.
+message Screenshot {
+  bytes jpeg = 1;
+}
+
+message NeedsHuman {
+  string reason  = 1;  // login | other
+  string message = 2;
+}
+
+// Notes on the platform for the company; only with Finished(filled).
+message SiteNotes {
+  string text = 1;
+}
+
+message Finished {
+  string status         = 1;  // filled | needs_review | failed
+  string reason         = 2;  // language-neutral code (verified, cancelled, error, …)
+  string comment        = 3;  // the agent's text in the job language
+  string payload_sha256 = 4;
+}
+
+// A single event on the FillApplication stream: exactly one of the variants. The last one is
+// always Finished.
+message ApplyEvent {
+  oneof event {
+    Stage       stage = 1;
+    FieldResult field = 2;
+    Screenshot  shot  = 3;
+    NeedsHuman  human = 4;
+    SiteNotes   notes = 5;
+    Finished    done  = 6;
+  }
+}
+
+// ─── Cancel and signals ───────────────────────────────────────────────────────
+
+message CancelApplyRequest  { string job_id      = 1; }
+message CancelApplyResponse { bool   was_running = 1; }
+
+enum Signal {
+  SIGNAL_UNSPECIFIED = 0;  // rejected: INVALID_ARGUMENT
+  LOGIN_DONE         = 1;  // «Я вошёл»: the person logged in on the platform
+}
+
+message SignalApplyRequest {
+  string job_id = 1;
+  Signal signal = 2;
+}
+
+message SignalApplyResponse {
+  bool was_running = 1;  // false = no such job on this instance
+}
+
+// ─── PrepareBid (tender-apply T9) ─────────────────────────────────────────────
+
+message PrepareBidRequest {
+  string                   job_id    = 1;
+  repeated PreparePosition positions = 2;
+}
+
+message PreparePosition {
+  string                  position_id      = 1;
+  string                  name             = 2;
+  string                  description      = 3;
+  string                  quantity         = 4;
+  string                  unit             = 5;
+  map<string, string>     key_parameters   = 6;  // the tender's parameters (name → required value)
+  map<string, string>     candidate_specs  = 7;  // the chosen candidate's page specs
+  repeated Characteristic manual_overrides = 8;  // edited by the person: never changed
+}
+
+message PreparedCharacteristic {
+  string          name           = 1;
+  string          unit           = 2;
+  string          required_value = 3;
+  repeated string values         = 4;
+  string          spec_key       = 5;
+  string          status         = 6;  // ok | contradicted | needs_input
+  string          reason         = 7;
+}
+
+message PrepareBidEvent {
+  string                          position_id     = 1;
+  repeated PreparedCharacteristic characteristics = 2;
+  string                          country         = 3;
+  string                          trademark       = 4;
+  string                          error           = 5;
+}
