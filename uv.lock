@@ -1934,7 +1934,7 @@ wheels = [
 
 [[package]]
 name = "tendermate-shared"
-version = "0.5.3"
+version = "0.5.4"
 source = { editable = "." }
 dependencies = [
     { name = "betterproto" },
