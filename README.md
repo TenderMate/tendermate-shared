@@ -1,10 +1,16 @@
 # tendermate-shared
 
-Shared code for TenderMate services, consumed by `tendermate-backend`, `tendermate-searching-agent`
-and `tendermate-import-agent` as a git dependency pinned to a release tag.
+Shared code for TenderMate services, consumed by `tendermate-backend`, `tendermate-searching-agent`,
+`tendermate-import-agent` and `tendermate-apply-agent` as a git dependency pinned to a release tag.
 
-- `proto/search_service.proto`: the gRPC `SearchService` contract (backend → searching-agent).
-- `tendermate_shared.grpc`: betterproto stubs generated from the proto and committed to git.
+- `proto/search_service.proto`: the gRPC `SearchService` contract (backend → searching-agent),
+  package `tendermate.agent.v1`.
+- `proto/apply_service.proto`: the gRPC `ApplyService` contract (backend → apply-agent), package
+  `tendermate.apply.v1`: `FillApplication` (the bid snapshot `ApplicationPayload` in, a stream of
+  `ApplyEvent` out), `CancelApply`, `SignalApply` (`LOGIN_DONE`); `PrepareBid` is declared for
+  tender-apply T9 and not implemented by the agent yet. Enum values lose their prefix in the
+  stubs (`Signal.UNSPECIFIED`, `Signal.LOGIN_DONE`).
+- `tendermate_shared.grpc`: betterproto stubs generated from the protos and committed to git.
 - `tendermate_shared.agents`: `BaseAgent` scaffolding, `AgentInput` / `AgentResult`;
   `agents.telemetry.LlmTelemetryCallback` (the `llm.*` metrics of every chat-model call).
 - `tendermate_shared.build_info`: `load_build_info(service, path)`, the release identity read
@@ -43,13 +49,14 @@ and `tendermate-import-agent` as a git dependency pinned to a release tag.
 
 ```bash
 make install-dev   # uv sync --group dev
-make proto         # regenerate src/grpc after editing proto/search_service.proto
+make proto         # regenerate src/grpc after editing proto/*.proto
 make lint
 uv run pytest
 ```
 
-After editing the proto, run `make proto` and commit `src/grpc/`: the `Proto stubs freshness`
-check fails the PR if the committed stubs are out of date.
+After editing a proto, run `make proto` and commit `src/grpc/`: the `Proto stubs freshness`
+check fails the PR if the committed stubs are out of date. A new proto package also needs its
+`tendermate_shared.grpc.…` subpackages listed in `pyproject.toml` (`[tool.setuptools] packages`).
 
 ## Releases
 
