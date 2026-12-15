@@ -85,7 +85,11 @@ message MatchResult {
   string                  etm_price_unit       = 12;
   double                  etm_order_multiple   = 13;  // order multiple in etm_price_unit
   repeated UnitConversion etm_unit_conversions = 14;
-  // Fields 15 and 16 are taken by the multi-site contract (site_id, site_error).
+  // "" | "proxy_unavailable": the site could not be reached (set with error), not the product
+  // search: no proxy in the pool, or every proxy tried failed. The multi-site contract adds more
+  // codes ("blocked", "adapter_broken").
+  string                  site_error           = 16;
+  // Field 15 is taken by the multi-site contract (site_id).
 
   // Tender key parameters extracted for this product (name → required value); empty = none.
   map<string, string>     key_parameters       = 17;

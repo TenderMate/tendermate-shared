@@ -48,7 +48,7 @@ def test_message_without_terms_reads_as_unknown() -> None:
 
 def test_candidate_specs_field_numbers() -> None:
     # The backend and the agent are released separately: a number must never change.
-    # MatchResult 15/16 belong to the multi-site contract.
+    # MatchResult 15/16 belong to the multi-site contract (16 site_error is already in use).
     assert _numbers(AnalysisRecord)["specs"] == 13
     assert _numbers(MatchResult)["key_parameters"] == 17
 
@@ -143,3 +143,15 @@ def test_new_consumer_reads_a_v05_message_as_empty() -> None:
     assert got.key_parameters == {}
     assert got.ai_analyses[0].candidate_url == "c"
     assert got.ai_analyses[0].specs == {}
+
+
+# ─── Site failure code (proxy unavailable) ───────────────────────────────────
+
+
+def test_site_error_field_number_and_round_trip() -> None:
+    # 16 is the multi-site contract's site_error: the same field, more codes later.
+    assert _numbers(MatchResult)["site_error"] == 16
+    sent = MatchResult(product_id="p1", error=True, site_error="proxy_unavailable")
+    got = MatchResult().parse(bytes(sent))
+    assert (got.error, got.site_error) == (True, "proxy_unavailable")
+    assert MatchResult().parse(bytes(MatchResult(product_id="p1"))).site_error == ""

@@ -117,6 +117,13 @@ class MatchResult(betterproto.Message):
 
     etm_order_multiple: float = betterproto.double_field(13)
     etm_unit_conversions: List["UnitConversion"] = betterproto.message_field(14)
+    site_error: str = betterproto.string_field(16)
+    """
+    "" | "proxy_unavailable": the site could not be reached (set with error), not the product
+     search: no proxy in the pool, or every proxy tried failed. The multi-site contract adds more
+     codes ("blocked", "adapter_broken").
+    """
+
     key_parameters: Dict[str, str] = betterproto.map_field(
         17, betterproto.TYPE_STRING, betterproto.TYPE_STRING
     )
