@@ -21,9 +21,10 @@ dependencies = [
 # Pyroscope) and Sentry capture in report_handled_issue / the metrics facade. Without it,
 # reporting degrades to a log line and metrics go nowhere.
 observability = [
-    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
-    "opentelemetry-instrumentation-system-metrics>=0.66b2",
-    "opentelemetry-sdk>=1.45.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.0",
+    "opentelemetry-instrumentation-logging>=0.67b1",
+    "opentelemetry-instrumentation-system-metrics>=0.67b1",
+    "opentelemetry-sdk>=1.46.0",
     "pyroscope-io>=1.4.0",
     "sentry-sdk>=2.68.0",
 ]

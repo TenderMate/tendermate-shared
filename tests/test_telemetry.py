@@ -30,9 +30,9 @@ def otel_mocks(monkeypatch: pytest.MonkeyPatch) -> dict[str, MagicMock]:
                                        "set_logger", "runtime")}  # fmt: skip
     prefix = "opentelemetry.exporter.otlp.proto.http"
     monkeypatch.setattr(f"{prefix}.metric_exporter.OTLPMetricExporter", mocks["metric_exporter"])
-    monkeypatch.setattr(f"{prefix}._log_exporter.OTLPLogExporter", mocks["log_exporter"])
+    monkeypatch.setattr(f"{prefix}.log_exporter.OTLPLogExporter", mocks["log_exporter"])
     monkeypatch.setattr("opentelemetry.metrics.set_meter_provider", mocks["set_meter"])
-    monkeypatch.setattr("opentelemetry._logs.set_logger_provider", mocks["set_logger"])
+    monkeypatch.setattr("opentelemetry.logs.set_logger_provider", mocks["set_logger"])
     monkeypatch.setattr(
         "opentelemetry.sdk.metrics.export.PeriodicExportingMetricReader",
         lambda *a, **k: MagicMock(),
