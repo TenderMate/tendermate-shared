@@ -14,6 +14,7 @@ from tendermate_shared.grpc.tendermate.apply.v1 import (
     Finished,
     Platform,
     Position,
+    PreparePosition,
     Screenshot,
     Signal,
     SignalApplyRequest,
@@ -62,8 +63,23 @@ def _numbers(message: type[betterproto.Message]) -> dict[str, int]:
             },
         ),
         (ApplyEvent, {"stage": 1, "field": 2, "shot": 3, "human": 4, "notes": 5, "done": 6}),
+        (
+            PreparePosition,
+            {
+                "position_id": 1,
+                "name": 2,
+                "description": 3,
+                "quantity": 4,
+                "unit": 5,
+                "key_parameters": 6,
+                "candidate_specs": 7,
+                "manual_overrides": 8,
+                "candidate_country_code": 9,
+                "candidate_trademark": 10,
+            },
+        ),
     ],
-    ids=["FillRequest", "ApplicationPayload", "ApplyEvent"],
+    ids=["FillRequest", "ApplicationPayload", "ApplyEvent", "PreparePosition"],
 )
 def test_field_numbers(message: type[betterproto.Message], numbers: dict[str, int]) -> None:
     assert _numbers(message) == numbers
@@ -128,3 +144,12 @@ def test_service_shape() -> None:
         assert hasattr(ApplyServiceStub, name)
     paths = set(ApplyServiceBase().__mapping__())
     assert "/tendermate.apply.v1.ApplyService/FillApplication" in paths
+
+
+def test_prepare_position_origin_round_trip() -> None:
+    sent = PreparePosition(position_id="p1", candidate_country_code="DE", candidate_trademark="ABB")
+    got = PreparePosition().parse(bytes(sent))
+    assert (got.candidate_country_code, got.candidate_trademark) == ("DE", "ABB")
+    assert (
+        PreparePosition().parse(bytes(PreparePosition(position_id="p1"))).candidate_trademark == ""
+    )
