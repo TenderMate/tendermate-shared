@@ -155,3 +155,31 @@ def test_site_error_field_number_and_round_trip() -> None:
     got = MatchResult().parse(bytes(sent))
     assert (got.error, got.site_error) == (True, "proxy_unavailable")
     assert MatchResult().parse(bytes(MatchResult(product_id="p1"))).site_error == ""
+
+
+# ─── Candidate origin (structured page data, no spec names) ──────────────────
+
+
+def test_candidate_origin_field_numbers() -> None:
+    # 14 stays free for per-parameter verdicts (tender-apply plan §7).
+    numbers = _numbers(AnalysisRecord)
+    assert (numbers["country_code"], numbers["trademark"]) == (15, 16)
+    assert 14 not in numbers.values()
+
+
+def test_candidate_origin_round_trip() -> None:
+    sent = MatchResult(
+        product_id="p1",
+        ai_analyses=[AnalysisRecord(candidate_url="c", country_code="CN", trademark="EKF")],
+    )
+    record = MatchResult().parse(bytes(sent)).ai_analyses[0]
+    assert (record.country_code, record.trademark) == ("CN", "EKF")
+
+
+def test_older_agent_sends_no_origin() -> None:
+    """A record built before the origin fields reads as unknown: "" for both."""
+    raw = bytes(
+        _V05MatchResult(product_id="p1", ai_analyses=[_V05AnalysisRecord(candidate_url="c")])
+    )
+    record = MatchResult().parse(raw).ai_analyses[0]
+    assert (record.country_code, record.trademark) == ("", "")

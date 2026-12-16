@@ -73,6 +73,19 @@ class AnalysisRecord(betterproto.Message):
      Untrusted page text, bounded by the agent.
     """
 
+    country_code: str = betterproto.string_field(15)
+    """
+    Field 14 is kept for per-parameter verdicts (tender-apply plan §7).
+     Origin of the candidate as the site states it in structured page data (not a spec name), so
+     no consumer needs the site's language: ISO 3166-1 alpha-2, upper case; "" = unknown.
+    """
+
+    trademark: str = betterproto.string_field(16)
+    """
+    The candidate's brand / trademark as the site states it: one line, at most 200 characters;
+     "" = unknown.
+    """
+
 
 @dataclass(eq=False, repr=False)
 class UnitConversion(betterproto.Message):
