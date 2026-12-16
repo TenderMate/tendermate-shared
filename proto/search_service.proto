@@ -52,6 +52,13 @@ message AnalysisRecord {
   // Characteristics of the candidate's product page (name → value); empty = page not loaded.
   // Untrusted page text, bounded by the agent.
   map<string, string>     specs            = 13;
+  // Field 14 is kept for per-parameter verdicts (tender-apply plan §7).
+  // Origin of the candidate as the site states it in structured page data (not a spec name), so
+  // no consumer needs the site's language: ISO 3166-1 alpha-2, upper case; "" = unknown.
+  string                  country_code     = 15;
+  // The candidate's brand / trademark as the site states it: one line, at most 200 characters;
+  // "" = unknown.
+  string                  trademark        = 16;
 }
 
 // How many sale units (the record's price_unit, ETM "edizm") are in 1 `name` unit, e.g. ETM sells

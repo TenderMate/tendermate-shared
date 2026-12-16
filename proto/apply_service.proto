@@ -222,6 +222,10 @@ message PreparePosition {
   map<string, string>     key_parameters   = 6;  // the tender's parameters (name → required value)
   map<string, string>     candidate_specs  = 7;  // the chosen candidate's page specs
   repeated Characteristic manual_overrides = 8;  // edited by the person: never changed
+  // The chosen candidate's origin from the search (AnalysisRecord.country_code / trademark):
+  // ISO 3166-1 alpha-2 upper case and the brand (one line, at most 200 characters); "" = unknown.
+  string                  candidate_country_code = 9;
+  string                  candidate_trademark    = 10;
 }
 
 message PreparedCharacteristic {

@@ -267,6 +267,13 @@ class PreparePosition(betterproto.Message):
         7, betterproto.TYPE_STRING, betterproto.TYPE_STRING
     )
     manual_overrides: List["Characteristic"] = betterproto.message_field(8)
+    candidate_country_code: str = betterproto.string_field(9)
+    """
+    The chosen candidate's origin from the search (AnalysisRecord.country_code / trademark):
+     ISO 3166-1 alpha-2 upper case and the brand (one line, at most 200 characters); "" = unknown.
+    """
+
+    candidate_trademark: str = betterproto.string_field(10)
 
 
 @dataclass(eq=False, repr=False)
