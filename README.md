@@ -13,6 +13,11 @@ Shared code for TenderMate services, consumed by `tendermate-backend`, `tenderma
 - `tendermate_shared.grpc`: betterproto stubs generated from the protos and committed to git.
 - `tendermate_shared.agents`: `BaseAgent` scaffolding, `AgentInput` / `AgentResult`;
   `agents.telemetry.LlmTelemetryCallback` (the `llm.*` metrics of every chat-model call).
+  Opt-in parse retry: an agent with `parse_attempts > 1` whose `_parse_response` raises
+  `OutputParserException` (empty or unparsable reply) is called again, and after the last attempt
+  `_on_parse_failure` raises (default) or returns a fallback via `_degrade` (one Sentry event);
+  metrics `llm.parse_retry{agent, reason}` / `llm.parse_failed{agent}`. `AgentProfile.json_output`
+  asks the provider builder for JSON mode.
 - `tendermate_shared.build_info`: `load_build_info(service, path)`, the release identity read
   from `build_info.json` (version, git SHA, Sentry release).
 - `tendermate_shared.observability`:

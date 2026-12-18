@@ -4,6 +4,7 @@ An :class:`AgentProfile` says WHICH model an agent runs on (``provider`` / ``mod
 and its baked-in sampling (``temperature`` / ``top_p`` / ``top_k`` / ``max_tokens``). The service
 builds one chat model per agent from its profile; the sampling fields are set at construction so
 they apply to EVERY call, including tool-loop (ReAct) agents the service does not invoke directly.
+``json_output`` asks the provider for JSON mode; it is not a sampling field.
 
 Dynamic, per-call overrides (e.g. the import-agent vote-temperature sweep) travel separately via
 :class:`~tendermate_shared.agents.config.GenerationConfig` — they are not part of the static profile.
@@ -35,6 +36,9 @@ class AgentProfile(BaseModel):
     top_p: float | None = None
     top_k: int | None = None
     max_tokens: int | None = None
+    # JSON mode (``response_format={"type": "json_object"}``), sent by the provider builder on every
+    # call. Only for agents whose prompt asks for one JSON object — never for a tool loop.
+    json_output: bool = False
 
     def sampling_kwargs(self) -> dict[str, Any]:
         """Only the set sampling fields, as kwargs for the chat-model constructor."""
