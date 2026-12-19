@@ -17,7 +17,7 @@ service ApplyService {
   rpc SignalApply(SignalApplyRequest) returns (SignalApplyResponse);
 
   // Prepare the characteristics of the positions from the candidate specs: one event per
-  // position. Not implemented yet (tender-apply T9): the agent answers UNIMPLEMENTED.
+  // position (tender-apply T9). No browser; closing the call cancels the job.
   rpc PrepareBid(PrepareBidRequest) returns (stream PrepareBidEvent);
 }
 
@@ -174,16 +174,33 @@ message Finished {
   string payload_sha256 = 4;
 }
 
+// One action journal record (plan §3.6): keys and codes, never a value; the URL is masked.
+// Sent in order, before Finished; records written after Finished are not sent.
+message JournalEntry {
+  int32  seq             = 1;
+  string at              = 2;  // ISO 8601 UTC
+  string stage           = 3;
+  string tool            = 4;
+  string url             = 5;
+  string ref             = 6;
+  string locator         = 7;
+  string key             = 8;
+  string policy          = 9;   // allowed | allowed:<detail> | denied:<rule>
+  string result          = 10;  // ok | ok:<detail> | error:<code>
+  string snapshot_sha256 = 11;
+}
+
 // A single event on the FillApplication stream: exactly one of the variants. The last one is
 // always Finished.
 message ApplyEvent {
   oneof event {
-    Stage       stage = 1;
-    FieldResult field = 2;
-    Screenshot  shot  = 3;
-    NeedsHuman  human = 4;
-    SiteNotes   notes = 5;
-    Finished    done  = 6;
+    Stage        stage   = 1;
+    FieldResult  field   = 2;
+    Screenshot   shot    = 3;
+    NeedsHuman   human   = 4;
+    SiteNotes    notes   = 5;
+    Finished     done    = 6;
+    JournalEntry journal = 7;
   }
 }
 
