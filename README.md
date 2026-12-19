@@ -7,9 +7,10 @@ Shared code for TenderMate services, consumed by `tendermate-backend`, `tenderma
   package `tendermate.agent.v1`.
 - `proto/apply_service.proto`: the gRPC `ApplyService` contract (backend → apply-agent), package
   `tendermate.apply.v1`: `FillApplication` (the bid snapshot `ApplicationPayload` in, a stream of
-  `ApplyEvent` out), `CancelApply`, `SignalApply` (`LOGIN_DONE`); `PrepareBid` is declared for
-  tender-apply T9 and not implemented by the agent yet. Enum values lose their prefix in the
-  stubs (`Signal.UNSPECIFIED`, `Signal.LOGIN_DONE`).
+  `ApplyEvent` out: `stage`, `field`, `shot`, `human`, `notes`, `journal` (one action journal
+  record, keys and codes only, sent in order before `done`), `done`), `CancelApply`,
+  `SignalApply` (`LOGIN_DONE`), `PrepareBid` (tender-apply T9). Enum values lose their prefix in
+  the stubs (`Signal.UNSPECIFIED`, `Signal.LOGIN_DONE`).
 - `tendermate_shared.grpc`: betterproto stubs generated from the protos and committed to git.
 - `tendermate_shared.agents`: `BaseAgent` scaffolding, `AgentInput` / `AgentResult`;
   `agents.telemetry.LlmTelemetryCallback` (the `llm.*` metrics of every chat-model call).
