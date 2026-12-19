@@ -12,6 +12,7 @@ from tendermate_shared.grpc.tendermate.apply.v1 import (
     Characteristic,
     FillRequest,
     Finished,
+    JournalEntry,
     Platform,
     Position,
     PreparePosition,
@@ -62,7 +63,26 @@ def _numbers(message: type[betterproto.Message]) -> dict[str, int]:
                 "documents": 9,
             },
         ),
-        (ApplyEvent, {"stage": 1, "field": 2, "shot": 3, "human": 4, "notes": 5, "done": 6}),
+        (
+            ApplyEvent,
+            {"stage": 1, "field": 2, "shot": 3, "human": 4, "notes": 5, "done": 6, "journal": 7},
+        ),
+        (
+            JournalEntry,
+            {
+                "seq": 1,
+                "at": 2,
+                "stage": 3,
+                "tool": 4,
+                "url": 5,
+                "ref": 6,
+                "locator": 7,
+                "key": 8,
+                "policy": 9,
+                "result": 10,
+                "snapshot_sha256": 11,
+            },
+        ),
         (
             PreparePosition,
             {
@@ -79,7 +99,7 @@ def _numbers(message: type[betterproto.Message]) -> dict[str, int]:
             },
         ),
     ],
-    ids=["FillRequest", "ApplicationPayload", "ApplyEvent", "PreparePosition"],
+    ids=["FillRequest", "ApplicationPayload", "ApplyEvent", "JournalEntry", "PreparePosition"],
 )
 def test_field_numbers(message: type[betterproto.Message], numbers: dict[str, int]) -> None:
     assert _numbers(message) == numbers
@@ -129,6 +149,24 @@ def test_event_is_one_of() -> None:
     assert shot.shot.jpeg == b"\xff\xd8"
     stage = ApplyEvent().parse(bytes(ApplyEvent(stage=Stage(stage="filling_positions", total=3))))
     assert betterproto.which_one_of(stage, "event")[0] == "stage"
+
+
+def test_journal_event_round_trip() -> None:
+    entry = JournalEntry(
+        seq=7,
+        at="2026-12-19T10:00:00.000+00:00",
+        stage="filling",
+        tool="fill",
+        url="http://etp.example/***",
+        locator="role=textbox[name=ИНН]",
+        key="participant.inn",
+        policy="allowed",
+        result="ok",
+        snapshot_sha256="ab",
+    )
+    got = ApplyEvent().parse(bytes(ApplyEvent(journal=entry)))
+    assert betterproto.which_one_of(got, "event") == ("journal", got.journal)
+    assert got.journal == entry
 
 
 def test_signal_zero_is_unspecified() -> None:
