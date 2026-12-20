@@ -212,6 +212,26 @@ class Finished(betterproto.Message):
 
 
 @dataclass(eq=False, repr=False)
+class JournalEntry(betterproto.Message):
+    """
+    One action journal record (plan §3.6): keys and codes, never a value; the URL is masked.
+     Sent in order, before Finished; records written after Finished are not sent.
+    """
+
+    seq: int = betterproto.int32_field(1)
+    at: str = betterproto.string_field(2)
+    stage: str = betterproto.string_field(3)
+    tool: str = betterproto.string_field(4)
+    url: str = betterproto.string_field(5)
+    ref: str = betterproto.string_field(6)
+    locator: str = betterproto.string_field(7)
+    key: str = betterproto.string_field(8)
+    policy: str = betterproto.string_field(9)
+    result: str = betterproto.string_field(10)
+    snapshot_sha256: str = betterproto.string_field(11)
+
+
+@dataclass(eq=False, repr=False)
 class ApplyEvent(betterproto.Message):
     """
     A single event on the FillApplication stream: exactly one of the variants. The last one is
@@ -224,6 +244,7 @@ class ApplyEvent(betterproto.Message):
     human: "NeedsHuman" = betterproto.message_field(4, group="event")
     notes: "SiteNotes" = betterproto.message_field(5, group="event")
     done: "Finished" = betterproto.message_field(6, group="event")
+    journal: "JournalEntry" = betterproto.message_field(7, group="event")
 
 
 @dataclass(eq=False, repr=False)
