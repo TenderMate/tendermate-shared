@@ -60,7 +60,6 @@ def _numbers(message: type[betterproto.Message]) -> dict[str, int]:
                 "contract_price": 6,
                 "declarations": 7,
                 "positions": 8,
-                "documents": 9,
             },
         ),
         (

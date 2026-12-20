@@ -37,7 +37,6 @@ class ApplicationPayload(betterproto.Message):
     contract_price: Optional[str] = betterproto.string_field(6, optional=True)
     declarations: List["Declaration"] = betterproto.message_field(7)
     positions: List["Position"] = betterproto.message_field(8)
-    documents: List["Document"] = betterproto.message_field(9)
 
 
 @dataclass(eq=False, repr=False)
@@ -123,14 +122,6 @@ class Position(betterproto.Message):
     """
     Catalogue data of the chosen candidate (spec name → value), not secret.
     """
-
-
-@dataclass(eq=False, repr=False)
-class Document(betterproto.Message):
-    document_id: str = betterproto.string_field(1)
-    slot: str = betterproto.string_field(2)
-    filename: str = betterproto.string_field(3)
-    sha256: str = betterproto.string_field(4)
 
 
 @dataclass(eq=False, repr=False)
