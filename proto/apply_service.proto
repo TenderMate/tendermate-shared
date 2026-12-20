@@ -37,7 +37,9 @@ message ApplicationPayload {
   optional string      contract_price   = 6;  // unset = the procedure has no contract price
   repeated Declaration declarations     = 7;
   repeated Position    positions        = 8;
-  repeated Document    documents        = 9;
+  // 9 was `documents`: bids carry no files (the person attaches them on the platform).
+  reserved 9;
+  reserved "documents";
 }
 
 message Platform {
@@ -108,13 +110,6 @@ message Position {
   repeated Characteristic characteristics       = 11;
   // Catalogue data of the chosen candidate (spec name → value), not secret.
   map<string, string>     candidate_specs       = 12;
-}
-
-message Document {
-  string document_id = 1;
-  string slot        = 2;
-  string filename    = 3;
-  string sha256      = 4;
 }
 
 // ─── FillApplication ──────────────────────────────────────────────────────────
