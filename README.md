@@ -68,7 +68,9 @@ check fails the PR if the committed stubs are out of date. A new proto package a
 
 Every push to `main` is a release (`.github/workflows/release.yml`): the version in
 `pyproject.toml` is bumped, tagged `vX.Y.Z` and published as a GitHub Release with the wheel and
-sdist. The bump level comes from the commit messages since the last tag:
+sdist. The workflow also records the released branch as merged into `main`, so that after a squash
+merge the next `develop` → `main` PR shows only new changes. The bump level comes from the commit
+messages since the last tag:
 
 | Commit message                          | Bump  | Example         |
 |-----------------------------------------|-------|-----------------|
