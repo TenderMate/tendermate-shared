@@ -27,6 +27,7 @@ concurrency:
 
 permissions:
   contents: write
+  pull-requests: read # Link the released history
 
 jobs:
   release:
@@ -72,6 +73,29 @@ jobs:
           fi
           echo "next=$next" >> "$GITHUB_OUTPUT"
           echo "bumped=true" >> "$GITHUB_OUTPUT"
+
+      # GitHub's squash merge gives main the content of the release PR without its history: the next
+      # PR would list everything released before and conflict with it. This records the released
+      # branch as merged; no file changes. A failure here never stops the release.
+      - name: Link the released history
+        if: steps.version.outputs.bumped == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          last_tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
+          for sha in $(git rev-list --first-parent --reverse -n 20 ${last_tag:+"$last_tag"..}HEAD); do
+            pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" \
+              --jq ".[] | select(.base.ref == \"main\" and .merge_commit_sha == \"$sha\") | .number")
+            for pr in $pulls; do
+              git fetch --quiet origin "refs/pull/$pr/head"
+              if git merge-base --is-ancestor FETCH_HEAD HEAD; then continue; fi
+              git -c user.name="github-actions[bot]" \
+                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                merge -s ours -m "chore: record #$pr as merged" FETCH_HEAD
+            done
+          done
 
       - name: Commit, tag and publish release
         if: steps.version.outputs.bumped == 'true'
