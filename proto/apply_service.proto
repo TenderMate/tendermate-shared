@@ -101,7 +101,7 @@ message Position {
   string                  name                  = 2;
   string                  quantity              = 3;
   string                  unit                  = 4;
-  string                  vat_rate              = 5;  // 20 | 10 | 0 | none
+  string                  vat_rate              = 5;  // "none" | "" (not known) | a percent, e.g. "22", "5.5"; the backend checks which are allowed
   repeated string         countries             = 6;  // country names as the person sees them
   string                  trademark             = 7;
   string                  registry_entry_number = 8;
