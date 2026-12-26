@@ -15,7 +15,22 @@ Shared code for TenderMate services, consumed by `tendermate-backend`, `tenderma
   the stubs (`Signal.UNSPECIFIED`, `Signal.LOGIN_DONE`).
 - `tendermate_shared.grpc`: betterproto stubs generated from the protos and committed to git.
 - `tendermate_shared.agents`: `BaseAgent` scaffolding, `AgentInput` / `AgentResult`;
-  `agents.telemetry.LlmTelemetryCallback` (the `llm.*` metrics of every chat-model call).
+  `agents.telemetry.LlmTelemetryCallback`: the `llm.*` metrics of every chat-model call (count,
+  duration, `llm.tokens.prompt` / `cached` / `completion` / `reasoning`, `llm.truncated`, and
+  `llm.cost`, the DeepSeek list price in USD from `agents/usage.py`: update it when the prices or
+  the model names change; a model without a price logs a warning at startup).
+  Strict replies: use `StrictPydanticOutputParser`, never LangChain's `PydanticOutputParser`, which
+  repairs cut JSON (`{"items": [` becomes an empty list). A reply cut by the output token limit
+  (`finish_reason="length"`) raises `TruncatedReplyError` and is never retried. The reply itself
+  goes neither to the logs nor to Sentry, only to the LLM trace.
+  Token budget: `with llm_budget(LlmBudget("search_job", n)):` counts every model call of the block
+  (parallel tasks and context-copying threads included; budgets nest) and `LlmBudgetCallback` on
+  the model raises `LlmBudgetExceeded` before the next call once it is spent. Without a limit
+  (`LlmBudget("search_product")`) it only measures. Each block ends with the metric
+  `llm.budget.spent{scope, exceeded}` (tokens of one product, document or job; `exceeded` = a call
+  was refused). Code that calls a model without `BaseAgent` asks `check_llm_budgets()` first.
+  Untrusted text: `Fences("tender", "product_page")` names every tag of a prompt; `wrap(text, tag)`
+  escapes look-alike tags in the text, `note` is the sentence for the system prompt.
   Opt-in parse retry: an agent with `parse_attempts > 1` whose `_parse_response` raises
   `OutputParserException` (empty or unparsable reply) is called again, and after the last attempt
   `_on_parse_failure` raises (default) or returns a fallback via `_degrade` (one Sentry event);
@@ -27,7 +42,10 @@ Shared code for TenderMate services, consumed by `tendermate-backend`, `tenderma
   - `report_handled_issue`, `job_id_var`, `JobIdFilter`;
   - `metrics`: `count` / `distribution` / `gauge` sent to Sentry and Prometheus at once;
   - `telemetry`: the tm-obs half of each service's `init_telemetry` (OTLP export of metrics and
-    logs, process runtime metrics, event-loop lag, Pyroscope profiles, the Phoenix span filter);
+    logs, process runtime metrics, event-loop lag, Pyroscope profiles, the Phoenix span filter).
+    In traces, prompts, replies and error texts of LLM spans go to Phoenix only:
+    `obs_span_processor` strips them (an allow list of attributes) before Tempo; the trace id is
+    the same in both. Logs are not filtered: never log a tender text or a reply;
   - `rpc`: OpenTelemetry for the grpclib `SearchService`, client (backend) and server (agent)
     halves.
 
@@ -59,8 +77,11 @@ Shared code for TenderMate services, consumed by `tendermate-backend`, `tenderma
 make install-dev   # uv sync --group dev
 make proto         # regenerate src/grpc after editing proto/*.proto
 make lint
+uv run ruff format --check .
 uv run pytest
 ```
+
+CI (`tests.yml`) runs the same three on every PR.
 
 After editing a proto, run `make proto` and commit `src/grpc/`: the `Proto stubs freshness`
 check fails the PR if the committed stubs are out of date. A new proto package also needs its

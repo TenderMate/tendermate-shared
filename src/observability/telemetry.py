@@ -6,7 +6,8 @@ the common ones:
 
 - :func:`init_obs_metrics_and_logs` — MeterProvider + LoggerProvider exporting to tm-obs
   (OTLP/HTTP, ``<endpoint>/v1/<signal>``), the root log handler, and :func:`init_runtime_metrics`;
-- :func:`obs_span_processor` — the tm-obs trace exporter for the service's TracerProvider;
+- :func:`obs_span_processor` — the tm-obs trace exporter for the service's TracerProvider, behind
+  :class:`WithoutLlmContent`: prompts and replies are for Phoenix only;
 - :func:`init_profiling` — continuous CPU profiles to tm-obs Pyroscope;
 - :class:`OpenInferenceOnly` — wraps the Phoenix exporter so it gets only LLM spans.
 
@@ -22,7 +23,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from opentelemetry.sdk.trace import SpanProcessor
+from opentelemetry.sdk.trace import Event, ReadableSpan, SpanProcessor
+from opentelemetry.trace import Status
 
 if TYPE_CHECKING:
     from opentelemetry.context import Context
@@ -30,7 +32,7 @@ if TYPE_CHECKING:
     from opentelemetry.sdk.logs import LoggerProvider
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.resources import Resource
-    from opentelemetry.sdk.trace import ReadableSpan, Span, TracerProvider
+    from opentelemetry.sdk.trace import Span, TracerProvider
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +54,26 @@ RUNTIME_METRICS: dict[str, list[str] | None] = {
 }
 # The span attribute every OpenInference (LangChain/LLM) span carries.
 _OPENINFERENCE_KIND = "openinference.span.kind"
+# What tm-obs keeps of such a span. An allow list: the instrumentation puts prompts, replies, tool
+# arguments and state under many names, and a new version may add one.
+_LLM_SPAN_KEEP = frozenset(
+    {
+        _OPENINFERENCE_KIND,
+        "agent.name",
+        "error.type",  # a service's own code of the failure
+        "graph.node.id",
+        "graph.node.name",
+        "graph.node.parent_id",
+        "llm.finish_reason",
+        "llm.model_name",
+        "llm.provider",
+        "llm.system",
+        "product_id",
+        "session.id",  # the job
+        "tool.name",
+    }
+)
+_LLM_SPAN_KEEP_PREFIXES = ("llm.token_count.", "llm.cost.")
 
 
 @dataclass
@@ -82,11 +104,14 @@ def obs_headers(token: str | None) -> dict[str, str] | None:
 
 
 def obs_span_processor(endpoint: str, headers: dict[str, str] | None) -> SpanProcessor:
-    """Batch exporter of every span to tm-obs Tempo (*endpoint* is the base URL, no path)."""
+    """Batch exporter of every span to tm-obs Tempo (*endpoint* is the base URL, no path), the LLM
+    ones without their content."""
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-    return BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces", headers=headers))
+    return WithoutLlmContent(
+        BatchSpanProcessor(OTLPSpanExporter(endpoint=f"{endpoint}/v1/traces", headers=headers))
+    )
 
 
 class _SkipLocalOnly(logging.Filter):
@@ -202,14 +227,8 @@ def init_profiling(
     telemetry.closers.append(pyroscope.shutdown)
 
 
-class OpenInferenceOnly(SpanProcessor):
-    """Passes only OpenInference spans to *processor*: Phoenix is for LLM traces.
-
-    Dropped spans are infrastructure (HTTP, gRPC, outgoing requests). The LLM spans under them
-    keep a whole trace in Phoenix only if their root is an OpenInference span too, so the service
-    must start that root (``search_product``, ``parse_document``) as a new trace, linked to its
-    caller, rather than as a child of the HTTP / gRPC span.
-    """
+class _Forward(SpanProcessor):
+    """Passes everything to *processor*; the subclasses decide what of an ended span."""
 
     def __init__(self, processor: SpanProcessor) -> None:
         self._processor = processor
@@ -218,11 +237,74 @@ class OpenInferenceOnly(SpanProcessor):
         self._processor.on_start(span, parent_context)
 
     def on_end(self, span: ReadableSpan) -> None:
-        if span.attributes and _OPENINFERENCE_KIND in span.attributes:
-            self._processor.on_end(span)
+        self._processor.on_end(span)
 
     def shutdown(self) -> None:
         self._processor.shutdown()
 
     def force_flush(self, timeout_millis: int = 30_000) -> bool:
         return self._processor.force_flush(timeout_millis)
+
+
+class OpenInferenceOnly(_Forward):
+    """Passes only OpenInference spans to *processor*: Phoenix is for LLM traces.
+
+    Dropped spans are infrastructure (HTTP, gRPC, outgoing requests). The LLM spans under them
+    keep a whole trace in Phoenix only if their root is an OpenInference span too, so the service
+    must start that root (``search_product``, ``parse_document``) as a new trace, linked to its
+    caller, rather than as a child of the HTTP / gRPC span.
+    """
+
+    def on_end(self, span: ReadableSpan) -> None:
+        if _is_llm_span(span):
+            self._processor.on_end(span)
+
+
+class WithoutLlmContent(_Forward):
+    """Passes every span to *processor*, the OpenInference ones without what the model read or
+    wrote (tender texts, documents, contacts): model, tokens, timing, job and outcome stay. The
+    trace id is the same in Phoenix, where the content is.
+    """
+
+    def on_end(self, span: ReadableSpan) -> None:
+        # The instrumentation sets the kind last: a span it failed to finish has only its scope.
+        scope = span.instrumentation_scope
+        is_llm = _is_llm_span(span) or (
+            scope is not None and scope.name.startswith("openinference")
+        )
+        self._processor.on_end(_without_content(span) if is_llm else span)
+
+
+def _is_llm_span(span: ReadableSpan) -> bool:
+    return bool(span.attributes) and _OPENINFERENCE_KIND in span.attributes
+
+
+def _without_content(span: ReadableSpan) -> ReadableSpan:
+    """A copy: the other processors get the same span object."""
+    return ReadableSpan(
+        name=span.name,
+        context=span.context,
+        parent=span.parent,
+        resource=span.resource,
+        attributes={
+            key: value
+            for key, value in (span.attributes or {}).items()
+            if key in _LLM_SPAN_KEEP or key.startswith(_LLM_SPAN_KEEP_PREFIXES)
+        },
+        # An exception's message and stack trace may quote the reply; its type may not.
+        events=[
+            Event(
+                event.name,
+                {k: v for k, v in (event.attributes or {}).items() if k == "exception.type"},
+                event.timestamp,
+            )
+            for event in span.events
+        ],
+        links=span.links,
+        kind=span.kind,
+        # LangChain's description of an error is that same message and stack trace.
+        status=Status(span.status.status_code),
+        start_time=span.start_time,
+        end_time=span.end_time,
+        instrumentation_scope=span.instrumentation_scope,
+    )

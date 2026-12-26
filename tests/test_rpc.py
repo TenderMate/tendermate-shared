@@ -58,6 +58,11 @@ def test_client_failure_status(
     (span,) = spans.get_finished_spans()
     assert (span.attributes or {})["rpc.grpc.status_code"] == status.value
     assert span.status.status_code is StatusCode.ERROR
+    assert "boom" not in span.to_json()  # the message may quote a tender: only the type
+    if isinstance(exc, Exception):
+        assert [dict(e.attributes or {}) for e in span.events] == [
+            {"exception.type": type(exc).__name__}
+        ]
 
 
 # ── server ──────────────────────────────────────────────────────────────────────────────────
@@ -109,3 +114,8 @@ async def test_server_failure_status(
     (span,) = spans.get_finished_spans()
     assert (span.attributes or {})["rpc.grpc.status_code"] == status.value
     assert span.status.status_code is StatusCode.ERROR
+    assert "boom" not in span.to_json()  # the message may quote a tender: only the type
+    if isinstance(exc, Exception):
+        assert [dict(e.attributes or {}) for e in span.events] == [
+            {"exception.type": type(exc).__name__}
+        ]

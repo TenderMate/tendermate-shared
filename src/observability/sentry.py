@@ -4,9 +4,9 @@ Only the reusable *reporting* half lives here — ``report_handled_issue`` plus 
 context plumbing. The ``init_sentry`` bootstrap stays in each service (it depends on that service's
 ``Settings`` and web-framework integrations).
 
-``sentry_sdk`` is an OPTIONAL dependency: when it is not installed (e.g. ``tendermate-import-agent``,
-which does not ship it) reporting degrades to a plain log line, so this module imports and runs
-everywhere. Install the ``observability`` extra to enable Sentry capture.
+``sentry_sdk`` is an OPTIONAL dependency: when it is not installed (e.g.
+``tendermate-import-agent``, which does not ship it) reporting degrades to a plain log line, so this
+module imports and runs everywhere. Install the ``observability`` extra to enable Sentry capture.
 """
 
 from __future__ import annotations

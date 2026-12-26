@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from tendermate_shared.agents.base import BaseAgent
 from tendermate_shared.agents.config import GenerationConfig
 from tendermate_shared.agents.input import AgentInput
+from tendermate_shared.agents.parsing import StrictPydanticOutputParser, TruncatedReplyError
 
 VALID = '{"value": "ok"}'
 INVALID = '{"value": 25 мм²}'
@@ -34,7 +35,7 @@ class _Payload(BaseModel):
 
 class _JsonAgent(BaseAgent[_In, dict[str, str]]):
     parse_attempts = 3
-    _parser = PydanticOutputParser(pydantic_object=_Payload)
+    _parser = StrictPydanticOutputParser(pydantic_object=_Payload)
 
     def _system_prompt(self) -> str:
         return "sys"
@@ -141,7 +142,8 @@ def test_all_attempts_fail_returns_fallback_and_reports_once(
     assert model.invoke.call_count == 3
     report.assert_called_once()
     assert report.call_args.args == ("t.parse", "m")
-    assert report.call_args.kwargs["raw"] == "not json"
+    assert report.call_args.kwargs["reply_chars"] == len("not json")
+    assert "not json" not in str(report.call_args)  # a reply holds tender texts
     assert report.call_args.kwargs["attempts"] == 3
     assert isinstance(report.call_args.kwargs["exc"], OutputParserException)
     names = [c.args[0] for c in metrics.count.call_args_list]
@@ -250,3 +252,60 @@ def test_repair_message_is_built_fresh_from_base() -> None:
     assert len(base) == 1  # never mutated
     assert out[0] is base[0]
     assert "Invalid json output: x" in out[-1].content
+
+
+def _cut(text: str) -> AIMessage:
+    return AIMessage(content=text, response_metadata={"finish_reason": "length"})
+
+
+def test_truncated_reply_is_not_retried() -> None:
+    """The cut text is valid JSON here on purpose: finish_reason alone decides."""
+    model = _model(VALID, VALID)
+    model.invoke.side_effect = [_cut(VALID), AIMessage(content=VALID)]
+
+    with patch("tendermate_shared.agents.base.report_handled_issue") as report:
+        assert _JsonAgent(model).run(_In(text="x")).data == FALLBACK
+
+    assert model.invoke.call_count == 1
+    assert isinstance(report.call_args.kwargs["exc"], TruncatedReplyError)
+
+
+async def test_arun_truncated_reply_raises_for_an_agent_without_a_fallback() -> None:
+    async def _ainvoke(messages: list[BaseMessage], **kwargs: Any) -> AIMessage:
+        return _cut('{"value": "o')
+
+    model = MagicMock()
+    model.ainvoke = MagicMock(side_effect=_ainvoke)
+
+    with pytest.raises(TruncatedReplyError):
+        await _NoRetryAgent(model).arun(_In(text="x"))
+    assert model.ainvoke.call_count == 1
+
+
+def test_repair_message_quotes_neither_the_reply_nor_a_link() -> None:
+    model = _model('{"value": ["секрет"]}', VALID)
+
+    _JsonAgent(model).run(_In(text="x"))
+
+    repair = str(_sent(model, 1)[3].content)
+    assert "value: Input should be a valid string" in repair
+    assert "секрет" not in repair
+    assert "http" not in repair
+
+
+def test_langchain_parser_error_is_not_quoted_either() -> None:
+    try:
+        PydanticOutputParser(pydantic_object=_Payload).parse('{"value": ["секрет"]}')
+    except OutputParserException as exc:
+        assert BaseAgent._error_detail(exc) == "value: Input should be a valid string"
+
+
+def test_safe_parse_does_not_repair_a_cut_reply() -> None:
+    parser = PydanticOutputParser(pydantic_object=_Payload)
+    assert parser.parse('{"value": "o') == _Payload(value="o")  # what LangChain does
+
+    with patch("tendermate_shared.agents.base.report_handled_issue") as report:
+        got = BaseAgent.safe_parse(parser, '{"value": "o', context="t", message="m", fallback=None)
+
+    assert got is None
+    assert report.call_args.kwargs["reply_chars"] == 12
