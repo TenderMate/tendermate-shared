@@ -183,3 +183,14 @@ def test_older_agent_sends_no_origin() -> None:
     )
     record = MatchResult().parse(raw).ai_analyses[0]
     assert (record.country_code, record.trademark) == ("", "")
+
+
+# ─── Why a product was not evaluated (TEN-164) ────────────────────────────────
+
+
+def test_error_code_field() -> None:
+    assert _numbers(MatchResult)["error_code"] == 18
+    sent = MatchResult(product_id="p1", error=True, error_code="llm_failed")
+    assert MatchResult().parse(bytes(sent)).error_code == "llm_failed"
+    # An agent released before the field.
+    assert MatchResult().parse(bytes(MatchResult(product_id="p1", error=True))).error_code == ""

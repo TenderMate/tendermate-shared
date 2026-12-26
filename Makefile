@@ -16,7 +16,7 @@ install-dev:
 	uv sync --group dev
 
 lint:
-	uv run ruff check src/
+	uv run ruff check .
 
 format:
-	uv run ruff format src/
+	uv run ruff format .

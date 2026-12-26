@@ -18,7 +18,8 @@ An agent can opt in to retrying an empty or unparsable reply: with ``parse_attem
 ``_parse_response`` that raises ``OutputParserException``, the model is called again (the same
 messages after an empty reply, the bad reply plus the parse error after an invalid one), and only
 after the last attempt ``_on_parse_failure`` decides — raise (default) or a fallback via
-:meth:`BaseAgent._degrade`, reported to Sentry once.
+:meth:`BaseAgent._degrade`, reported to Sentry once. A reply cut by the output token limit is a
+parse failure that is never retried (``TruncatedReplyError``).
 """
 
 from __future__ import annotations
@@ -32,8 +33,15 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import RunnableLambda
+from tendermate_shared.agents.budget import check_llm_budgets
 from tendermate_shared.agents.config import GenerationConfig
 from tendermate_shared.agents.input import AgentInput
+from tendermate_shared.agents.parsing import (
+    TruncatedReplyError,
+    error_detail,
+    is_truncated,
+    parse_strict,
+)
 from tendermate_shared.agents.result import AgentResult
 from tendermate_shared.observability import metrics
 from tendermate_shared.observability.sentry import report_handled_issue
@@ -61,8 +69,9 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
     never a raw string hand-rolled at the call site.
 
     Parse retry (opt-in): only ``OutputParserException`` from :meth:`_parse_response` is retried
-    (``PydanticOutputParser`` raises it for an empty reply, invalid JSON and a schema error); any
-    other exception propagates at once. API errors are retried by the chat model itself.
+    (``StrictPydanticOutputParser`` raises it for an empty reply, invalid or cut JSON and a schema
+    error; LangChain's own ``PydanticOutputParser`` repairs cut JSON, so don't use it); any other
+    exception propagates at once. API errors are retried by the chat model itself.
     """
 
     # Model calls per run when _parse_response raises OutputParserException (an empty or
@@ -102,7 +111,8 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
         tracer is active on ``model.ainvoke``. Use this from :meth:`arun` — never
         ``asyncio.to_thread(_call_llm)``.
         """
-        return self._reply_text(await self._model.ainvoke(messages, **kwargs))
+        check_llm_budgets()
+        return self._whole_reply(await self._model.ainvoke(messages, **kwargs))
 
     async def arun(
         self, agent_input: TInput, *, gen_config: GenerationConfig | None = None
@@ -121,12 +131,13 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
             base = self._build_messages(inp)
             messages = base
             for attempt in range(1, self.parse_attempts + 1):
-                response_text = await self._acall_llm(messages, **model_kwargs)
-                self._log_call(messages, response_text)
+                response_text = ""
                 try:
+                    response_text = await self._acall_llm(messages, **model_kwargs)
+                    self._log_call(messages, response_text)
                     return AgentResult(data=self._parse_response(response_text), model=self.model)
                 except OutputParserException as exc:
-                    if attempt == self.parse_attempts:
+                    if attempt == self.parse_attempts or isinstance(exc, TruncatedReplyError):
                         return AgentResult(data=self._give_up(exc, response_text), model=self.model)
                     self._note_retry(exc, response_text, attempt)
                     messages = self._retry_messages(base, response_text, exc)
@@ -143,7 +154,8 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
         tracer is active on ``model.invoke``. ``kwargs`` (e.g. a per-call ``temperature``) pass
         straight to the model.
         """
-        return self._reply_text(self._model.invoke(messages, **kwargs))
+        check_llm_budgets()
+        return self._whole_reply(self._model.invoke(messages, **kwargs))
 
     def run(
         self, agent_input: TInput, *, gen_config: GenerationConfig | None = None
@@ -163,12 +175,13 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
             base = self._build_messages(inp)
             messages = base
             for attempt in range(1, self.parse_attempts + 1):
-                response_text = self._call_llm(messages, **model_kwargs)
-                self._log_call(messages, response_text)
+                response_text = ""
                 try:
+                    response_text = self._call_llm(messages, **model_kwargs)
+                    self._log_call(messages, response_text)
                     return AgentResult(data=self._parse_response(response_text), model=self.model)
                 except OutputParserException as exc:
-                    if attempt == self.parse_attempts:
+                    if attempt == self.parse_attempts or isinstance(exc, TruncatedReplyError):
                         return AgentResult(data=self._give_up(exc, response_text), model=self.model)
                     self._note_retry(exc, response_text, attempt)
                     messages = self._retry_messages(base, response_text, exc)
@@ -176,6 +189,16 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
 
         # See arun: a LangChain run named after the agent class, parenting the model call(s).
         return RunnableLambda(_traced, name=type(self).__name__).invoke(agent_input)
+
+    @classmethod
+    def _whole_reply(cls, response: Any) -> str:
+        """The reply's text; raises TruncatedReplyError when the output limit cut it."""
+        text = cls._reply_text(response)
+        if is_truncated(response):
+            raise TruncatedReplyError(
+                f"the reply was cut by the output token limit after {len(text)} characters"
+            )
+        return text
 
     @staticmethod
     def _reply_text(response: Any) -> str:
@@ -190,8 +213,10 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
 
     @staticmethod
     def _error_detail(exc: OutputParserException) -> str:
-        # str(exc) repeats the whole reply; its cause is the JSON / validation error itself.
-        return str(exc.__cause__ or exc)[:_ERROR_DETAIL_CHARS]
+        # LangChain's own parser repeats the whole reply in str(exc); its cause is the error itself.
+        # It also appends a troubleshooting link, on a line of its own.
+        detail = error_detail(exc.__cause__ or exc)
+        return detail.split("\nFor troubleshooting", 1)[0].strip()[:_ERROR_DETAIL_CHARS]
 
     def _retry_messages(
         self, base: list[BaseMessage], response_text: str, exc: OutputParserException
@@ -243,14 +268,15 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
         fallback: TOutput,
         level: str = "warning",
     ) -> TOutput:
-        """Report the final parse failure once (Sentry, truncated last reply) and return
-        ``fallback`` — the :meth:`_on_parse_failure` body of an agent that must not raise."""
+        """Report the final parse failure once and return ``fallback`` — the
+        :meth:`_on_parse_failure` body of an agent that must not raise. The reply itself is not
+        reported (it holds tender texts): it is in the LLM trace."""
         report_handled_issue(
             context,
             message,
             exc=exc,
             level=level,
-            raw=response_text[:500],
+            reply_chars=len(response_text),
             attempts=self.parse_attempts,
         )
         return fallback
@@ -282,16 +308,19 @@ class BaseAgent(ABC, Generic[TInput, TOutput]):
         fallback: Any,
         level: str = "warning",
     ) -> Any:
-        """Parse model output into a Pydantic object; never raise.
+        """Parse model output into ``parser``'s Pydantic object, strictly; never raise.
 
         The shared ``_parse_response`` body for agents that must degrade rather than crash: on any
-        failure the issue is logged and forwarded to Sentry (with the truncated raw payload) via
+        failure (cut JSON included: :func:`~tendermate_shared.agents.parsing.parse_strict` never
+        repairs it) the issue is logged and forwarded to Sentry (without the reply) via
         :func:`~tendermate_shared.observability.sentry.report_handled_issue`, and ``fallback`` is
         returned. A ``@staticmethod`` so a tool-loop agent that mirrors the contract WITHOUT
         subclassing :class:`BaseAgent` can reuse the one implementation too.
         """
         try:
-            return parser.parse(response_text)
+            return parse_strict(parser.pydantic_object, response_text)
         except Exception as exc:  # noqa: BLE001 — never-raise helper: any parse error → fallback
-            report_handled_issue(context, message, exc=exc, level=level, raw=response_text[:500])
+            report_handled_issue(
+                context, message, exc=exc, level=level, reply_chars=len(response_text)
+            )
             return fallback

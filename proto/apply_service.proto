@@ -25,11 +25,11 @@ service ApplyService {
 // The immutable snapshot the backend builds. Money and quantities are decimal strings with a
 // point ("800000.00"); the agent never guesses a format. Its canonical JSON sha256 travels in
 // FillRequest.payload_sha256. Secret fields (never shown to a model, masked in every output):
-// contract_account.bik / account, security.guarantee_numbers, contract_price, unit_price,
+// every Requisite without is_public, security.guarantee_numbers, contract_price, unit_price,
 // total_price.
 
 message ApplicationPayload {
-  int32                schema_version   = 1;  // 1
+  int32                schema_version   = 1;  // 2
   Platform             platform         = 2;
   Participant          participant      = 3;
   ContractAccount      contract_account = 4;
@@ -40,6 +40,7 @@ message ApplicationPayload {
   // 9 was `documents`: bids carry no files (the person attaches them on the platform).
   reserved 9;
   reserved "documents";
+  string               currency         = 10; // ISO 4217 of every price in the snapshot
 }
 
 message Platform {
@@ -56,21 +57,34 @@ message Contacts {
   string email  = 3;
 }
 
+// A requisite of the legal entity as its country defines it (tax number, bank code, …). Which ones
+// there are is the backend's rule: the agent knows none by name.
+message Requisite {
+  string          code      = 1;  // language-neutral: inn, bik, sort_code; the payload key's leaf
+  repeated string labels    = 2;  // what forms of the country call it, the usual name first
+  string          value     = 3;  // normalized: no spaces
+  bool            is_public = 4;  // false (also when unset) = a secret
+  string          role      = 5;  // id | branch: compared with the platform's cabinet; "" = not
+  string          pattern   = 6;  // its shape (a regular expression, ASCII classes)
+}
+
 message Participant {
-  string   name           = 1;
-  string   inn            = 2;
-  string   kpp            = 3;
-  string   ogrn           = 4;
-  string   legal_address  = 5;
-  string   postal_address = 6;
-  Contacts contacts       = 7;
+  string             name           = 1;
+  // 2-4 were inn, kpp, ogrn.
+  reserved 2, 3, 4;
+  reserved "inn", "kpp", "ogrn";
+  string             legal_address  = 5;
+  string             postal_address = 6;
+  Contacts           contacts       = 7;
+  repeated Requisite requisites     = 8;
 }
 
 message ContractAccount {
-  string bank_name    = 1;
-  string bik          = 2;
-  string corr_account = 3;
-  string account      = 4;
+  string             bank_name  = 1;
+  // 2-4 were bik, corr_account, account.
+  reserved 2, 3, 4;
+  reserved "bik", "corr_account", "account";
+  repeated Requisite requisites = 5;
 }
 
 message Security {
@@ -101,7 +115,7 @@ message Position {
   string                  name                  = 2;
   string                  quantity              = 3;
   string                  unit                  = 4;
-  string                  vat_rate              = 5;  // 20 | 10 | 0 | none
+  string                  vat_rate              = 5;  // "none" | "" (not known) | a percent, e.g. "22", "5.5"; the backend checks which are allowed
   repeated string         countries             = 6;  // country names as the person sees them
   string                  trademark             = 7;
   string                  registry_entry_number = 8;

@@ -144,6 +144,13 @@ class MatchResult(betterproto.Message):
     Tender key parameters extracted for this product (name → required value); empty = none.
     """
 
+    error_code: str = betterproto.string_field(18)
+    """
+    Why the product was not evaluated (set with error), when neither the site nor the product is
+     to blame: "llm_failed" (the model did not answer, or not usably) | "product_timeout" (the
+     time of one product ran out). "" = any other error, or an agent older than this field.
+    """
+
 
 @dataclass(eq=False, repr=False)
 class SearchEvent(betterproto.Message):

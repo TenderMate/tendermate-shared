@@ -12,12 +12,15 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import Link, Status, StatusCode
 from tendermate_shared.observability.telemetry import (
     OpenInferenceOnly,
     Telemetry,
+    WithoutLlmContent,
     init_obs_metrics_and_logs,
     init_profiling,
     obs_headers,
+    obs_span_processor,
 )
 
 OBS = "http://run-tm-obs"
@@ -167,3 +170,71 @@ def test_phoenix_gets_only_openinference_spans() -> None:
     assert [s.name for s in phoenix.get_finished_spans()] == ["search_product"]
     assert len(tempo.get_finished_spans()) == 3
     provider.shutdown()
+
+
+SECRET = "contact@example.com"
+
+
+def test_tempo_gets_llm_spans_without_their_content() -> None:
+    phoenix, tempo = InMemorySpanExporter(), InMemorySpanExporter()
+    provider = TracerProvider(resource=Resource.create({"service.name": "svc"}))
+    provider.add_span_processor(WithoutLlmContent(SimpleSpanProcessor(tempo)))
+    provider.add_span_processor(OpenInferenceOnly(SimpleSpanProcessor(phoenix)))
+    tracer = provider.get_tracer("test")
+    kept = {
+        "openinference.span.kind": "LLM",
+        "llm.model_name": "deepseek-flash",
+        "llm.token_count.prompt": 10,
+        "session.id": "job-1",
+    }
+    content = {
+        "input.value": SECRET,
+        "output.value": SECRET,
+        "metadata": SECRET,
+        "llm.input_messages.0.message.content": SECRET,
+        "llm.invocation_parameters": SECRET,
+        "tool.parameters": SECRET,
+        "some.new.attribute": SECRET,
+    }
+
+    with tracer.start_as_current_span("grpc") as parent:
+        link = Link(parent.get_span_context())
+        with tracer.start_as_current_span("llm", attributes={**kept, **content}, links=[link]) as s:
+            s.record_exception(ValueError(SECRET))
+            s.set_status(Status(StatusCode.ERROR, SECRET))
+        with tracer.start_as_current_span("etm.request", attributes={"url.path": "/cat"}):
+            pass
+
+    (stripped, plain, _) = tempo.get_finished_spans()
+    (full,) = phoenix.get_finished_spans()
+    assert SECRET not in stripped.to_json()
+    assert dict(stripped.attributes or {}) == kept
+    assert [dict(e.attributes or {}) for e in stripped.events] == [{"exception.type": "ValueError"}]
+    assert stripped.status.status_code is StatusCode.ERROR
+    for name in ("name", "context", "parent", "resource", "links", "kind", "start_time",
+                 "end_time", "instrumentation_scope"):  # fmt: skip
+        assert getattr(stripped, name) == getattr(full, name)
+    assert dict(plain.attributes or {}) == {"url.path": "/cat"}
+    assert dict(full.attributes or {}) == {**kept, **content}  # Phoenix still has everything
+    provider.shutdown()
+
+
+def test_an_unfinished_llm_span_is_stripped_too() -> None:
+    tempo = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(WithoutLlmContent(SimpleSpanProcessor(tempo)))
+
+    with provider.get_tracer("openinference.instrumentation.langchain").start_as_current_span(
+        "llm", attributes={"input.value": SECRET}
+    ):
+        pass
+
+    (span,) = tempo.get_finished_spans()
+    assert not span.attributes
+    provider.shutdown()
+
+
+def test_the_obs_trace_exporter_strips_the_content() -> None:
+    processor = obs_span_processor(OBS, None)
+    assert isinstance(processor, WithoutLlmContent)
+    processor.shutdown()

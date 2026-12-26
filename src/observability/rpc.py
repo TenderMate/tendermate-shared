@@ -10,6 +10,9 @@ span names, metric names and attributes always match:
 - server (agent): :func:`make_server_telemetry_listener` wraps each call in a SERVER span that
   continues the client's trace and records ``rpc.server.duration``.
 
+A failed call's span names the exception's type only: its message may quote a tender or a reply,
+and is in the service's own log.
+
 Metric attributes: ``rpc.system``, ``rpc.service``, ``rpc.method``, ``rpc.grpc.status_code``.
 Needs ``opentelemetry-api`` only; without a provider set everything is a no-op.
 """
@@ -54,6 +57,10 @@ def _status_of(exc: BaseException | None) -> Status:
     return Status.UNKNOWN
 
 
+def _record_type(span: Span, exc: BaseException) -> None:
+    span.add_event("exception", {"exception.type": type(exc).__qualname__})
+
+
 @dataclass
 class ClientCall:
     span: Span
@@ -79,7 +86,7 @@ def end_client_call(call: ClientCall, exc: BaseException | None = None) -> None:
     call.span.set_attribute("rpc.grpc.status_code", code.value)
     if code is not Status.OK:
         if exc is not None and not isinstance(exc, GeneratorExit):
-            call.span.record_exception(exc)
+            _record_type(call.span, exc)
         call.span.set_status(StatusCode.ERROR, code.name)
     call.span.end()
     _client_duration.record(
@@ -105,12 +112,19 @@ def make_server_telemetry_listener() -> Callable[[Any], Awaitable[None]]:
             started = time.monotonic()
             exc: BaseException | None = None
             with _tracer.start_as_current_span(
-                f"{service}/{method}", context=parent, kind=SpanKind.SERVER, attributes=attributes
+                f"{service}/{method}",
+                context=parent,
+                kind=SpanKind.SERVER,
+                attributes=attributes,
+                record_exception=False,
+                set_status_on_exception=False,
             ) as span:
                 try:
                     await handler(stream)
                 except BaseException as error:
                     exc = error
+                    if isinstance(error, Exception):  # a cancelled call is not a failure of ours
+                        _record_type(span, error)
                     raise
                 finally:
                     code = _status_of(exc)
