@@ -37,6 +37,7 @@ class ApplicationPayload(betterproto.Message):
     contract_price: Optional[str] = betterproto.string_field(6, optional=True)
     declarations: List["Declaration"] = betterproto.message_field(7)
     positions: List["Position"] = betterproto.message_field(8)
+    currency: str = betterproto.string_field(10)
 
 
 @dataclass(eq=False, repr=False)
@@ -56,22 +57,33 @@ class Contacts(betterproto.Message):
 
 
 @dataclass(eq=False, repr=False)
+class Requisite(betterproto.Message):
+    """
+    A requisite of the legal entity as its country defines it (tax number, bank code, …). Which ones
+     there are is the backend's rule: the agent knows none by name.
+    """
+
+    code: str = betterproto.string_field(1)
+    labels: List[str] = betterproto.string_field(2)
+    value: str = betterproto.string_field(3)
+    is_public: bool = betterproto.bool_field(4)
+    role: str = betterproto.string_field(5)
+    pattern: str = betterproto.string_field(6)
+
+
+@dataclass(eq=False, repr=False)
 class Participant(betterproto.Message):
     name: str = betterproto.string_field(1)
-    inn: str = betterproto.string_field(2)
-    kpp: str = betterproto.string_field(3)
-    ogrn: str = betterproto.string_field(4)
     legal_address: str = betterproto.string_field(5)
     postal_address: str = betterproto.string_field(6)
     contacts: "Contacts" = betterproto.message_field(7)
+    requisites: List["Requisite"] = betterproto.message_field(8)
 
 
 @dataclass(eq=False, repr=False)
 class ContractAccount(betterproto.Message):
     bank_name: str = betterproto.string_field(1)
-    bik: str = betterproto.string_field(2)
-    corr_account: str = betterproto.string_field(3)
-    account: str = betterproto.string_field(4)
+    requisites: List["Requisite"] = betterproto.message_field(5)
 
 
 @dataclass(eq=False, repr=False)

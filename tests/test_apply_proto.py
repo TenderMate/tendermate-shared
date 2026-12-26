@@ -10,12 +10,15 @@ from tendermate_shared.grpc.tendermate.apply.v1 import (
     ApplyServiceBase,
     ApplyServiceStub,
     Characteristic,
+    ContractAccount,
     FillRequest,
     Finished,
     JournalEntry,
+    Participant,
     Platform,
     Position,
     PreparePosition,
+    Requisite,
     Screenshot,
     Signal,
     SignalApplyRequest,
@@ -60,7 +63,24 @@ def _numbers(message: type[betterproto.Message]) -> dict[str, int]:
                 "contract_price": 6,
                 "declarations": 7,
                 "positions": 8,
+                "currency": 10,
             },
+        ),
+        # 2, 3 and 4 were inn / kpp / ogrn: reserved.
+        (
+            Participant,
+            {
+                "name": 1,
+                "legal_address": 5,
+                "postal_address": 6,
+                "contacts": 7,
+                "requisites": 8,
+            },
+        ),
+        (ContractAccount, {"bank_name": 1, "requisites": 5}),
+        (
+            Requisite,
+            {"code": 1, "labels": 2, "value": 3, "is_public": 4, "role": 5, "pattern": 6},
         ),
         (
             ApplyEvent,
@@ -98,7 +118,16 @@ def _numbers(message: type[betterproto.Message]) -> dict[str, int]:
             },
         ),
     ],
-    ids=["FillRequest", "ApplicationPayload", "ApplyEvent", "JournalEntry", "PreparePosition"],
+    ids=[
+        "FillRequest",
+        "ApplicationPayload",
+        "Participant",
+        "ContractAccount",
+        "Requisite",
+        "ApplyEvent",
+        "JournalEntry",
+        "PreparePosition",
+    ],
 )
 def test_field_numbers(message: type[betterproto.Message], numbers: dict[str, int]) -> None:
     assert _numbers(message) == numbers
@@ -129,6 +158,21 @@ def test_payload_round_trip() -> None:
     assert position.characteristics[0].values == ["2,5", "4"]
     assert position.candidate_specs == {"Сечение жилы": "2,5 мм²"}
     assert got.payload.platform.procedure == "auction"
+
+
+def test_a_requisite_is_secret_until_said_public() -> None:
+    # proto3: false is not on the wire, so an older sender's requisite reads as a secret.
+    sent = ApplicationPayload(
+        currency="RUB",
+        participant=Participant(
+            requisites=[Requisite(code="inn", labels=["ИНН"], value="1", is_public=True, role="id")]
+        ),
+        contract_account=ContractAccount(requisites=[Requisite(code="account", value="2")]),
+    )
+    got = ApplicationPayload().parse(bytes(sent))
+    assert got == sent
+    assert got.participant.requisites[0].is_public is True
+    assert got.contract_account.requisites[0].is_public is False
 
 
 def test_unset_prices_differ_from_empty() -> None:

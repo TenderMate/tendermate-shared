@@ -6,7 +6,9 @@ Shared code for TenderMate services, consumed by `tendermate-backend`, `tenderma
 - `proto/search_service.proto`: the gRPC `SearchService` contract (backend → searching-agent),
   package `tendermate.agent.v1`.
 - `proto/apply_service.proto`: the gRPC `ApplyService` contract (backend → apply-agent), package
-  `tendermate.apply.v1`: `FillApplication` (the bid snapshot `ApplicationPayload` in, a stream of
+  `tendermate.apply.v1`: `FillApplication` (the bid snapshot `ApplicationPayload` in — `schema_version`
+  2: the legal entity's requisites are `repeated Requisite`, one without `is_public` is a secret,
+  and proto3 does not send `false`, so an unset one reads as a secret —, a stream of
   `ApplyEvent` out: `stage`, `field`, `shot`, `human`, `notes`, `journal` (one action journal
   record, keys and codes only, sent in order before `done`), `done`), `CancelApply`,
   `SignalApply` (`LOGIN_DONE`), `PrepareBid` (tender-apply T9). Enum values lose their prefix in
