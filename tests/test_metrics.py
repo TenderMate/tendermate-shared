@@ -63,6 +63,17 @@ def test_distribution_in_seconds_uses_second_buckets(
     assert point.count == 1
 
 
+def test_tokens_of_a_whole_job_fit_the_buckets(
+    otel: InMemoryMetricReader, sentry: MagicMock
+) -> None:
+    metrics.distribution("llm.budget.spent", 3_000_000, unit="token")
+
+    unit, (point,) = _points(otel)["llm.budget.spent"]
+    assert unit == "{token}"  # → llm_budget_spent in Prometheus, no suffix
+    assert tuple(point.explicit_bounds) == metrics.TOKENS_BUCKETS
+    assert point.bucket_counts[-1] == 0
+
+
 def test_gauge_keeps_last_value(otel: InMemoryMetricReader, sentry: MagicMock) -> None:
     metrics.gauge("search_job.in_flight", 3)
     metrics.gauge("search_job.in_flight", 1)

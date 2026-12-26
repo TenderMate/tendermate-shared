@@ -100,6 +100,10 @@ message MatchResult {
 
   // Tender key parameters extracted for this product (name → required value); empty = none.
   map<string, string>     key_parameters       = 17;
+  // Why the product was not evaluated (set with error), when neither the site nor the product is
+  // to blame: "llm_failed" (the model did not answer, or not usably) | "product_timeout" (the
+  // time of one product ran out). "" = any other error, or an agent older than this field.
+  string                  error_code           = 18;
 }
 
 // A single event on the SearchProducts stream: exactly one of the variants.

@@ -7,10 +7,11 @@ they apply to EVERY call, including tool-loop (ReAct) agents the service does no
 ``json_output`` asks the provider for JSON mode; it is not a sampling field.
 
 Dynamic, per-call overrides (e.g. the import-agent vote-temperature sweep) travel separately via
-:class:`~tendermate_shared.agents.config.GenerationConfig` — they are not part of the static profile.
+:class:`~tendermate_shared.agents.config.GenerationConfig` — they are not part of the static
+profile.
 
-The secret ``api_key`` is deliberately NOT a profile field: it stays in the environment and is passed
-to the model builder by the service, so the JSON profiles are safe to commit.
+The secret ``api_key`` is deliberately NOT a profile field: it stays in the environment and is
+passed to the model builder by the service, so the JSON profiles are safe to commit.
 """
 
 from __future__ import annotations
